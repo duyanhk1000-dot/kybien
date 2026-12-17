@@ -169,7 +169,7 @@ window.kbSharePuzzle = function () {
   };
   function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
   function bots() {
-    try { return (typeof G !== 'undefined' && G && G.players ? G.players : []).filter(function (p) { return p.isBot && p.alive !== false; }); }
+    try { return (typeof G !== 'undefined' && G && G.players ? G.players : []).filter(function (p) { return (p.isBot || p.human === false) && p.alive !== false; }); }
     catch (e) { return []; }
   }
   function myName() {
