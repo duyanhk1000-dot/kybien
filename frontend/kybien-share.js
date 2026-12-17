@@ -276,7 +276,7 @@ window.kbSharePuzzle = function () {
   if (location.pathname.indexOf('/p/arena.html') === -1) return;
   var API = 'https://kybien-backend.onrender.com/api/challenges';
   var VARS = { kb: 'Kỳ Biến', n: 'Chuẩn Mực', t: 'Cờ Úp', g: 'Gián Điệp' };
-  var ST = { open: 'Đang chờ người nhận', accepted: 'Đã nhận thách', room_created: 'Phòng đã tạo', forfeit: 'Bỏ cuộc', expired: 'Hết hạn', cancelled: 'Đã hủy' };
+  var ST = { open: 'Đang chờ người nhận', accepted: 'Đã nhận thách', room_created: 'Phòng đã tạo', playing: 'Đang đấu', forfeit: 'Bỏ cuộc', expired: 'Hết hạn', cancelled: 'Đã hủy' };
   var detail = null, acted = {};
   function token() { try { return localStorage.getItem('kybien_jwt_token'); } catch (e) { return null; } }
   function myId() {
@@ -358,7 +358,7 @@ window.kbSharePuzzle = function () {
     if (q && token()) { openModal(true); loadDetail(Number(q)); }
     setInterval(tick, 1000);
     setInterval(function () { if (detail) loadDetail(detail.id, true); }, 10000);
-    setInterval(pollMineAuto, 20000); pollMineAuto();
+    setInterval(pollMineAuto, 8000); pollMineAuto();
   }
   function pickTime() {
     var v = document.getElementById('kb-ch-when').value;
@@ -475,7 +475,7 @@ window.kbSharePuzzle = function () {
     if (isOnlineOn()) modal.style.display = 'none';
     maybeStart();
   }
-  // Tự dò thách đấu của tôi mỗi 5s kể cả khi cửa sổ đóng: tới giờ / cả hai sẵn sàng
+  // Tự dò thách đấu của tôi mỗi 8s kể cả khi cửa sổ đóng: tới giờ / cả hai sẵn sàng
   // thì tự nạp chi tiết để tạo phòng + vào phòng, không cần mở lại cửa sổ hay copy link.
   function pollMineAuto() {
     if (!token() || isOnlineOn()) return;
@@ -512,13 +512,20 @@ window.kbSharePuzzle = function () {
     if (!detail || !token()) return;
     var c = detail, me = myId();
     if (Date.now() < new Date(c.scheduledAt).getTime()) return;
-    if (me === c.challengerId && c.status === 'accepted' && !acted['create' + c.id]) {
-      acted['create' + c.id] = true;
+    // Tạo phòng: thử lại sau 20s nếu vẫn 'accepted' (lần trước rớt kết nối /
+    // phòng chết được máy chủ trả về 'accepted') thay vì chỉ thử đúng 1 lần
+    // mỗi lần tải trang rồi kẹt luôn.
+    if (me === c.challengerId && c.status === 'accepted' &&
+        Date.now() - (acted['create' + c.id] || 0) > 20000) {
+      acted['create' + c.id] = Date.now();
       try {
         var vs = document.getElementById('mode_variant'); if (vs) vs.value = c.variant;
         var md = document.getElementById('mode');
         if (md && md.value !== '2p_online') { md.value = '2p_online'; if (typeof onModeChange === 'function') onModeChange(); }
         var pv = document.getElementById('chk-private-room'); if (pv) pv.checked = true;
+        // Xóa mã phòng cũ trên dòng trạng thái trước khi tạo, tránh vớ phải
+        // mã của phòng trước (đã chết) rồi lưu mã chết lên thách đấu.
+        var st0 = document.getElementById('st'); if (st0) st0.textContent = 'Đang tạo phòng thách đấu…';
         if (typeof createRoom === 'function') createRoom();
       } catch (e) {}
       var tries = 0;
@@ -533,18 +540,15 @@ window.kbSharePuzzle = function () {
         } else if (tries > 30) clearInterval(iv);
       }, 1000);
     }
-    if (me === c.opponentId && c.roomCode && !acted['join' + c.id] && !isOnlineOn()) {
-      acted['join' + c.id] = true;
-      var attempt = 0;
-      var tryJoin = function () {
-        if (isOnlineOn()) { modal.style.display = 'none'; return; }
-        attempt++;
-        joinChallengeRoom(c);
-        if (attempt < 5) setTimeout(tryJoin, 8000);
-        // Sau 5 lần vẫn chưa vào: giữ modal + banner mã phòng + nút Vào phòng ngay để bấm tay.
-      };
-      tryJoin();
-      // Đóng modal ngay khi vào được phòng, không chờ hết các lần thử.
+    // Vào phòng: mỗi mã phòng chỉ tự vào 1 lần. Mã chết (máy chủ khởi động
+    // lại) sẽ được máy chủ xóa và người thách tạo mã mới; mã mới hiện qua
+    // lần dò chi tiết kế tiếp là tự vào tiếp. Không thử lại mù cùng một mã
+    // chết 5 lần như trước — vừa không vào được, vừa chạm khóa nhập sai mã
+    // 5 lần/phút của máy chủ. Nút "Vào phòng ngay" vẫn bấm tay được.
+    if (me === c.opponentId && c.roomCode && acted['join' + c.id] !== c.roomCode && !isOnlineOn()) {
+      acted['join' + c.id] = c.roomCode;
+      joinChallengeRoom(c);
+      // Đóng modal ngay khi vào được phòng.
       var watch = setInterval(function () {
         if (isOnlineOn()) { modal.style.display = 'none'; clearInterval(watch); }
       }, 1000);
