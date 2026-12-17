@@ -145,3 +145,121 @@ window.kbSharePuzzle = function () {
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
+// --- Cờ tướng: đấu bot hiện chat chung, đấu PvP ẩn chat chung (chỉ chat ván) ---
+(function () {
+  if (location.pathname.indexOf('/p/arena.html') === -1) return;
+  setInterval(function () {
+    var g = document.getElementById('kb-gchat');
+    if (!g) return;
+    var pvp = false;
+    try { pvp = typeof online !== 'undefined' && online && online.on; } catch (e) {}
+    g.style.display = pvp ? 'none' : '';
+  }, 1000);
+})();
+// --- Huyền Sử: chat riêng trong ván (đấu người + đấu bot), bot chat như người thật ---
+(function () {
+  if (location.pathname.indexOf('/p/co-huyen-su.html') === -1) return;
+  var LINES = {
+    start: ['Vào ván rồi, chúc mọi người may mắn!', 'Ván này tui quyết tâm top 1', 'Ai chơi hệ gì khai luôn đi', 'Chào cả nhà, nhẹ tay với tui nha', 'Đội hình này nhìn ổn đấy'],
+    round: ['Đội hình bắt đầu ra dáng rồi', 'Đang tích tiền lên cấp, đừng đánh tui', 'Shop hôm nay hên quá', 'Cần thêm 1 con nữa là lên sao', 'Vòng này căng thật', 'Ai giữ chuỗi thắng vậy?'],
+    win: ['Thắng vòng này ngon', 'Đội tui đang vào phom', 'Chuỗi thắng tiếp tục nào'],
+    lose: ['Thua vòng này đau quá', 'Phải đổi đội hình thôi', 'Đối thủ mạnh thật'],
+    low: ['Sắp hết máu rồi, liều thôi', 'Còn ít máu, phải bung tiền', 'Đừng loại tui sớm vậy chứ'],
+    reply: ['Ừ đúng rồi', 'Haha chuẩn', 'Để xem vòng này thế nào', 'Tui cũng đang nghĩ vậy', 'Cẩn thận đội tui nha', 'Chơi đẹp nhé mọi người', 'Nghe hợp lý đấy']
+  };
+  function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
+  function bots() {
+    try { return (typeof G !== 'undefined' && G && G.players ? G.players : []).filter(function (p) { return p.isBot && p.alive !== false; }); }
+    catch (e) { return []; }
+  }
+  function myName() {
+    try { return localStorage.getItem('kybien_username') || 'Bạn'; } catch (e) { return 'Bạn'; }
+  }
+  var box, msgs, badge, unread = 0, open = false;
+  function addMsg(name, text, mine) {
+    if (!msgs) return;
+    var p = document.createElement('p');
+    p.style.cssText = 'margin:0 0 6px;word-break:break-word;font-size:13px;color:#f5e6c8';
+    var b = document.createElement('b');
+    b.style.color = mine ? '#7ee787' : '#f1c40f'; b.textContent = name + ': ';
+    p.appendChild(b); p.appendChild(document.createTextNode(text));
+    msgs.appendChild(p);
+    while (msgs.children.length > 80) msgs.removeChild(msgs.firstChild);
+    msgs.scrollTop = msgs.scrollHeight;
+    if (!open) { unread++; if (badge) { badge.textContent = unread; badge.style.display = ''; } }
+  }
+  function botSay(kind) {
+    var bs = bots(); if (!bs.length) return;
+    var bot = pick(bs);
+    addMsg(bot.name || 'Kỳ thủ', pick(LINES[kind] || LINES.round), false);
+  }
+  function isPvp() {
+    try { return typeof CHS_ONLINE !== 'undefined' && CHS_ONLINE.isPvpActive && CHS_ONLINE.socket && CHS_ONLINE.socket.connected; }
+    catch (e) { return false; }
+  }
+  function send(text) {
+    if (isPvp()) { CHS_ONLINE.socket.emit('chs:chat_send', { text: text }); return; }
+    addMsg(myName(), text, true);
+    if (Math.random() < 0.75) setTimeout(function () { botSay('reply'); }, 1500 + Math.random() * 3000);
+  }
+  function build() {
+    box = document.createElement('div');
+    box.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:9997;width:56px;height:56px;background:#1a110a;border:1px solid #f1c40f;border-radius:50%;color:#f5e6c8;font:14px/1.45 sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.55)';
+    box.innerHTML = '<div id="kb-mchat-head" style="display:flex;justify-content:center;align-items:center;height:100%;cursor:pointer;font-size:24px;position:relative">⚔️<span id="kb-mchat-badge" style="position:absolute;top:-4px;right:-4px;background:#c0392b;color:#fff;border-radius:9px;padding:0 7px;font-size:12px;display:none"></span></div>' +
+      '<div id="kb-mchat-body" style="display:none">' +
+      '<div style="padding:9px 12px;background:#2a1a0c;color:#f1c40f;font-weight:700;border-radius:10px 10px 0 0">⚔️ Chat ván đấu</div>' +
+      '<div id="kb-mchat-msgs" style="height:min(40vh,280px);overflow-y:auto;padding:8px 10px"></div>' +
+      '<div style="display:flex;gap:6px;padding:8px"><input id="kb-mchat-input" maxlength="300" placeholder="Nhắn trong ván..." style="flex:1;min-width:0;background:#0d0906;border:1px solid #5a3d22;color:#fff;padding:8px;border-radius:6px">' +
+      '<button id="kb-mchat-send" style="background:#f1c40f;border:none;border-radius:6px;padding:8px 12px;font-weight:700;cursor:pointer">Gửi</button></div></div>';
+    document.body.appendChild(box);
+    msgs = box.querySelector('#kb-mchat-msgs');
+    badge = box.querySelector('#kb-mchat-badge');
+    var head = box.querySelector('#kb-mchat-head'), body = box.querySelector('#kb-mchat-body');
+    head.onclick = function () {
+      open = !open;
+      if (open) {
+        box.style.width = 'min(92vw,340px)'; box.style.height = 'auto'; box.style.borderRadius = '10px';
+        head.style.height = 'auto'; head.style.padding = '4px'; head.style.fontSize = '14px';
+        body.style.display = 'block'; unread = 0; badge.style.display = 'none';
+        msgs.scrollTop = msgs.scrollHeight;
+      } else {
+        box.style.width = '56px'; box.style.height = '56px'; box.style.borderRadius = '50%';
+        head.style.height = '100%'; head.style.padding = '0'; head.style.fontSize = '24px';
+        body.style.display = 'none';
+      }
+    };
+    var inp = box.querySelector('#kb-mchat-input');
+    function doSend() { var t = inp.value.trim(); if (!t) return; inp.value = ''; send(t); }
+    box.querySelector('#kb-mchat-send').onclick = doSend;
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') doSend(); });
+    // Nhận chat PvP từ máy chủ
+    setInterval(function () {
+      try {
+        var s = typeof CHS_ONLINE !== 'undefined' && CHS_ONLINE.socket;
+        if (s && !s._kbMChatBound) {
+          s._kbMChatBound = true;
+          s.on('chs:chat_message', function (m) { addMsg(m.username || 'Kỳ thủ', m.text || '', m.username === myName()); });
+        }
+      } catch (e) {}
+    }, 1000);
+    // Bot chat theo diễn biến ván (đấu bot tại chỗ)
+    var lastRound = 0, greeted = false, lastHp = null;
+    setInterval(function () {
+      try {
+        if (typeof G === 'undefined' || !G || !G.players) return;
+        if (isPvp()) return;
+        if (!greeted && G.round >= 1) { greeted = true; setTimeout(function () { botSay('start'); }, 2500); }
+        if (G.round !== lastRound) {
+          var first = lastRound === 0; lastRound = G.round;
+          if (!first && Math.random() < 0.5) setTimeout(function () { botSay('round'); }, 3000 + Math.random() * 6000);
+        }
+        var me = G.players[0];
+        if (me && typeof me.hp === 'number') {
+          if (lastHp !== null && me.hp < lastHp && me.hp <= 30 && Math.random() < 0.6) setTimeout(function () { botSay('low'); }, 2000);
+          lastHp = me.hp;
+        }
+      } catch (e) {}
+    }, 2000);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build); else build();
+})();
