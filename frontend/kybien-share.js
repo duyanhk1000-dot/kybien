@@ -101,3 +101,37 @@ window.kbSharePuzzle = function () {
     url: 'https://kybien.blogspot.com/p/co-the.html'
   });
 };
+// --- Chuỗi ngày chơi: ghi khi modal kết quả hiện, hiện huy hiệu lửa ---
+(function () {
+  var touched = false;
+  function toastStreak(d) {
+    var el = document.createElement('div');
+    el.textContent = '🔥 Chuỗi ' + d.streak + ' ngày' + (d.expGained ? ' · +' + d.expGained + ' EXP' : '') + (d.freezeUsed ? ' · đã dùng thẻ giữ chuỗi' : '');
+    el.style.cssText = 'position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:99999;background:rgba(20,12,6,.94);color:#ffd36a;border:1px solid #d6a335;border-radius:999px;padding:10px 18px;font-weight:bold;font-size:15px;box-shadow:0 6px 24px rgba(0,0,0,.5)';
+    document.body.appendChild(el);
+    setTimeout(function () { el.remove(); }, 5000);
+  }
+  window.kbStreakTouch = function () {
+    if (touched) return; touched = true;
+    var tk = null;
+    try { tk = localStorage.getItem('kybien_jwt_token'); } catch (e) {}
+    if (!tk) return;
+    fetch('https://kybien-backend.onrender.com/api/streak/touch', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + tk }
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (d && d.streak) toastStreak(d);
+    }).catch(function () {});
+  };
+  function watch(id, isOpen) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    new MutationObserver(function () { if (isOpen(el)) kbStreakTouch(); })
+      .observe(el, { attributes: true, attributeFilter: ['style', 'class'] });
+  }
+  function init() {
+    watch('game-over-modal', function (el) { return el.style.display && el.style.display !== 'none' || el.classList.contains('show') || el.classList.contains('open'); });
+    watch('pvpEndModal', function (el) { return el.classList.contains('show'); });
+    watch('puzzle-victory-modal', function (el) { return el.style.display === 'flex'; });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
