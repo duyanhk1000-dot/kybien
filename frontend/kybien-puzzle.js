@@ -668,7 +668,9 @@
 
           renderBoard();
           state.isThinking = false;
-          updateStatus('🔴 Đến lượt Đại hiệp xuất chiêu tiếp!');
+          updateStatus(typeof result.movesLeft === 'number'
+            ? `🔴 Đến lượt Đại hiệp! Còn ${result.movesLeft} nước để chiếu hết Đen.`
+            : '🔴 Đến lượt Đại hiệp xuất chiêu tiếp!');
         }, 350);
         return;
       }
@@ -746,7 +748,11 @@
       renderBoard();
 
       console.error('[Kỳ Biến Puzzle Error]', err);
-      alert(`⚠️ Không thể thực thi nước đi: ${err.message}`);
+      if (/không hợp lệ|phạm luật/i.test(err.message || '')) {
+        updateStatus(`⚠️ ${err.message}`);
+      } else {
+        alert(`⚠️ Không thể thực thi nước đi: ${err.message}`);
+      }
     }
   }
 
@@ -812,7 +818,9 @@
       if (myReq !== state._loadPuzzleReqId) return; // đã có lần tải mới hơn, bỏ response cũ
       state.currentSession = resp.data;
       state.isThinking = false;
-      updateStatus('🔴 Đến lượt Đại hiệp: Hãy tìm diệu thủ sát cục!');
+      updateStatus(resp.data.puzzleMode === 'FREE'
+        ? `🔴 Giải tự do: chiếu hết Đen trong tối đa ${resp.data.maxMoves} nước!`
+        : '🔴 Đến lượt Đại hiệp: Hãy tìm diệu thủ sát cục!');
       const authorDisplay = pz.creator?.username ? `Kỳ thủ ${escapeHtml(pz.creator.username)}` : 'Kỳ Biến Các';
       addLog(`⚔️ Khởi đầu kỳ trận: [${escapeHtml(pz.title)}] • ${authorDisplay}`);
     } catch (err) {

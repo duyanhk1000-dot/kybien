@@ -3,6 +3,15 @@ import { randomUUID } from 'crypto';
 import { existsSync, readFileSync } from 'fs';
 import path from 'path';
 import type { AuthenticatedRequest } from '../middlewares/authMiddleware.js';
+import {
+  applyMove,
+  bestBlackMove,
+  boardToFen,
+  isInCheck,
+  legalMoves,
+  parseFenBoard,
+  parseUci,
+} from '../services/puzzleEngine.js';
 
 /**
  * PuzzleController — phục vụ kho thế cờ từ backend/db_puzzles_dump.json.
@@ -40,6 +49,8 @@ interface SolutionTrap {
 
 interface PuzzleRecord {
   id: number;
+  mode: 'TREE' | 'FREE';
+  unlockDay: number | null; // ngày mở khóa (1-based) cho thế FREE, null = luôn mở
   title: string;
   fen: string;
   tier: string;
@@ -56,6 +67,9 @@ interface PuzzleRecord {
 interface PuzzleSession {
   sessionId: string;
   puzzleId: number;
+  mode: 'TREE' | 'FREE';
+  tier: string;
+  redMoves: number;
   userId: number | null;
   currentFen: string;
   expected: SolutionBranch[];
@@ -67,6 +81,13 @@ interface PuzzleSession {
 
 const EXP_BY_TIER: Record<string, number> = { EASY: 10, MEDIUM: 15, HARD: 25, UGC: 10 };
 const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
+// Giải tự do: tối đa 30 nước Đỏ, chưa chiếu hết Đen thì thua.
+const FREE_MAX_RED_MOVES = 30;
+// Lịch mở khóa bộ 1500 thế: bắt đầu 2026-12-17 (giờ VN), mỗi ngày mở
+// thêm 1 Dễ + 1 Vừa + 1 Khó theo thứ tự id trong từng tier.
+const UNLOCK_START_DATE = '2026-12-17';
+const FREE_ID_BASE: Record<string, number> = { EASY: 10000, MEDIUM: 20000, HARD: 30000 };
+const FREE_TIER_LABEL: Record<string, string> = { EASY: 'Dễ', MEDIUM: 'Vừa', HARD: 'Khó' };
 
 // ---------------------------------------------------------------------------
 // Nạp dữ liệu dump (lazy, cache một lần)
@@ -104,6 +125,8 @@ function normalizeRecord(raw: any): PuzzleRecord | null {
 
   return {
     id,
+    mode: 'TREE',
+    unlockDay: null,
     title: String(raw.title),
     fen: String(raw.fen),
     tier: String(raw.tier || 'EASY').toUpperCase(),
@@ -116,6 +139,65 @@ function normalizeRecord(raw: any): PuzzleRecord | null {
     branches: Array.isArray(tree?.branches) ? tree.branches : [],
     traps: Array.isArray(tree?.traps) ? tree.traps : [],
   };
+}
+
+function freeCandidatePaths(): string[] {
+  const here = __dirname;
+  const candidates = [
+    process.env.PUZZLE_1500_PATH || '',
+    path.resolve(here, '../../puzzles_1500.json'),
+    path.resolve(here, '../../../puzzles_1500.json'),
+    path.resolve(process.cwd(), 'puzzles_1500.json'),
+    path.resolve(process.cwd(), 'backend/puzzles_1500.json'),
+  ];
+  return [...new Set(candidates.filter(Boolean))];
+}
+
+function loadFreePuzzles(): PuzzleRecord[] {
+  for (const candidate of freeCandidatePaths()) {
+    try {
+      if (!existsSync(candidate)) continue;
+      const parsed = JSON.parse(readFileSync(candidate, 'utf8'));
+      const tiers: Array<[string, string]> = [
+        ['tier1_easy', 'EASY'],
+        ['tier2_medium', 'MEDIUM'],
+        ['tier3_hard', 'HARD'],
+      ];
+      const records: PuzzleRecord[] = [];
+      for (const [key, tier] of tiers) {
+        const bucket = parsed?.[key] || {};
+        for (const [idText, fenRaw] of Object.entries(bucket)) {
+          const n = Number(idText);
+          if (!Number.isFinite(n) || typeof fenRaw !== 'string') continue;
+          const fen = fenRaw.includes(' ') ? fenRaw : `${fenRaw} w - - 0 1`;
+          records.push({
+            id: FREE_ID_BASE[tier] + n,
+            mode: 'FREE',
+            unlockDay: n,
+            title: `Kỳ Trận ${FREE_TIER_LABEL[tier]} #${n}`,
+            fen,
+            tier,
+            status: 'PUBLISHED',
+            order_index: n,
+            description: 'Giải tự do: Đỏ đi trước, chiếu hết Đen trong tối đa 30 nước.',
+            constraints: null,
+            upvote_count: 0,
+            creator: null,
+            branches: [],
+            traps: [],
+          });
+        }
+      }
+      if (records.length > 0) {
+        console.log(`[Puzzle] Đã nạp ${records.length} thế giải tự do từ ${candidate}`);
+        return records;
+      }
+    } catch (err) {
+      console.error(`[Puzzle] Không đọc được puzzles_1500 tại ${candidate}:`, err);
+    }
+  }
+  console.error('[Puzzle] Không tìm thấy puzzles_1500.json — chỉ còn kho thế cũ.');
+  return [];
 }
 
 function loadPuzzles(): PuzzleRecord[] {
@@ -131,7 +213,8 @@ function loadPuzzles(): PuzzleRecord[] {
         .filter((p): p is PuzzleRecord => p !== null && p.status === 'PUBLISHED')
         .sort((a, b) => (a.order_index ?? a.id) - (b.order_index ?? b.id) || a.id - b.id);
       if (records.length > 0) {
-        cachedPuzzles = records;
+        // 30 thế cũ (chấm theo cây) đứng trước, thế FREE theo sau theo tier/ngày mở.
+        cachedPuzzles = [...records, ...loadFreePuzzles()];
         console.log(`[Puzzle] Đã nạp ${records.length} thế cờ từ ${candidate}`);
         return cachedPuzzles;
       }
@@ -161,7 +244,41 @@ function toPublicPuzzle(p: PuzzleRecord, tierOverride?: string) {
     is_solved: false,
     upvote_count: p.upvote_count ?? 0,
     creator: p.creator ?? null,
+    mode: p.mode,
+    unlock_day: p.unlockDay,
+    max_moves: p.mode === 'FREE' ? FREE_MAX_RED_MOVES : null,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Mở khóa theo ngày
+// ---------------------------------------------------------------------------
+
+function todayString(): string {
+  // Ngày theo giờ Việt Nam (UTC+7) để lịch mở khóa khớp người chơi.
+  // PUZZLE_TODAY_OVERRIDE chỉ để kiểm thử phía máy chủ.
+  const override = process.env.PUZZLE_TODAY_OVERRIDE || '';
+  if (isValidDateString(override)) return override;
+  return new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/** Số ngày đã mở tính đến `date` (ngày bắt đầu = 1, trước bắt đầu = 0). */
+function unlockedDayCount(date: string): number {
+  const start = Date.parse(`${UNLOCK_START_DATE}T00:00:00Z`);
+  const current = Date.parse(`${date}T00:00:00Z`);
+  if (Number.isNaN(start) || Number.isNaN(current)) return 0;
+  return Math.floor((current - start) / 86400000) + 1;
+}
+
+function isUnlocked(p: PuzzleRecord, date: string): boolean {
+  if (p.mode !== 'FREE' || p.unlockDay == null) return true;
+  return p.unlockDay <= unlockedDayCount(date);
+}
+
+function unlockDateOf(p: PuzzleRecord): string | null {
+  if (p.unlockDay == null) return null;
+  const start = Date.parse(`${UNLOCK_START_DATE}T00:00:00Z`);
+  return new Date(start + (p.unlockDay - 1) * 86400000).toISOString().slice(0, 10);
 }
 
 function findPuzzle(idParam: string): PuzzleRecord | undefined {
@@ -201,25 +318,16 @@ function isValidDateString(value: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
 }
 
-function todayString(): string {
-  // Ngày theo giờ Việt Nam (UTC+7) để "thế cờ hôm nay" khớp người chơi.
-  return new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
-}
-
 function pickDaily(date: string) {
+  // Đúng 3 thế mở trong ngày `date`: Dễ/Vừa/Khó có unlockDay = số ngày
+  // kể từ 2026-12-17. Ngày tương lai chưa mở -> không trả thế nào.
+  const day = unlockedDayCount(date);
+  if (day < 1 || day > 500 || date > todayString()) return [];
   const all = loadPuzzles();
   const chosen: ReturnType<typeof toPublicPuzzle>[] = [];
-  const usedIds = new Set<number>();
-
   for (const tier of ['EASY', 'MEDIUM', 'HARD']) {
-    let pool = all.filter((p) => p.tier === tier && !usedIds.has(p.id));
-    // Dump hiện chỉ có EASY: slot MEDIUM/HARD lấy thế còn lại và gán nhãn
-    // theo slot để UI daily hiển thị đủ Dễ/Vừa/Khó.
-    if (pool.length === 0) pool = all.filter((p) => !usedIds.has(p.id));
-    if (pool.length === 0) break;
-    const picked = pool[hashSeed(`${date}:${tier}`) % pool.length];
-    usedIds.add(picked.id);
-    chosen.push(toPublicPuzzle(picked, tier));
+    const picked = all.find((p) => p.mode === 'FREE' && p.tier === tier && p.unlockDay === day);
+    if (picked) chosen.push(toPublicPuzzle(picked));
   }
   return chosen;
 }
@@ -235,6 +343,126 @@ function dailyPayload(date: string) {
       all_solved: false,
     },
   };
+}
+
+
+// ---------------------------------------------------------------------------
+// Giải tự do: Đỏ đi nước hợp lệ bất kỳ, Đen đáp bằng engine.
+// Thắng khi Đen chiếu hết/hết nước; thua khi Đỏ chiếu hết/hết nước
+// hoặc quá FREE_MAX_RED_MOVES nước Đỏ. Nước sai luật -> 400, phiên giữ nguyên.
+// ---------------------------------------------------------------------------
+
+function submitFreeMove(session: PuzzleSession, moveUci: string, res: Response): void {
+  const board = parseFenBoard(session.currentFen);
+  const parsed = parseUci(moveUci);
+  const legal = legalMoves(board, 'r');
+  const move = parsed ? legal.find((m) => m.uci === moveUci) : undefined;
+  if (!move) {
+    res.status(400).json({
+      success: false,
+      error: 'Nước đi không hợp lệ theo luật cờ tướng — hãy đi nước khác.',
+    });
+    return;
+  }
+
+  session.moves.push(moveUci);
+  session.redMoves += 1;
+  const afterRed = applyMove(board, move);
+  const movesLeft = Math.max(0, FREE_MAX_RED_MOVES - session.redMoves);
+  session.expiresAt = Date.now() + SESSION_TTL_MS;
+
+  // Đen hết nước hợp lệ (chiếu hết hoặc hết nước) -> Đỏ thắng.
+  if (legalMoves(afterRed, 'b').length === 0) {
+    session.status = 'VICTORY';
+    session.currentFen = boardToFen(afterRed, 'b');
+    res.json({
+      success: true,
+      data: {
+        status: 'VICTORY',
+        isCorrect: true,
+        completed: true,
+        computerReply: null,
+        currentFen: session.currentFen,
+        movesLeft,
+        maxMoves: FREE_MAX_RED_MOVES,
+        winComment: isInCheck(afterRed, 'b')
+          ? 'Chiếu hết! Đại hiệp phá giải kỳ trận thành công!'
+          : 'Đen hết nước đi! Đại hiệp phá giải kỳ trận thành công!',
+        expGained: EXP_BY_TIER[session.tier] ?? 10,
+        isFirstClear: true,
+        isDailyAllClear: false,
+        dailyBonusExp: 0,
+        newTotalExp: null,
+        newLevel: null,
+        rankTitle: null,
+      },
+    });
+    return;
+  }
+
+  const reply = bestBlackMove(afterRed);
+  if (!reply) {
+    // Không tới được vì đã kiểm tra Đen còn nước ở trên.
+    res.status(500).json({ success: false, error: 'Máy chủ không tìm được nước đáp.' });
+    return;
+  }
+  const afterBlack = applyMove(afterRed, reply);
+  session.currentFen = boardToFen(afterBlack, 'r');
+
+  // Đỏ hết nước hợp lệ sau nước đáp -> thua.
+  if (legalMoves(afterBlack, 'r').length === 0) {
+    session.status = 'DEFEAT';
+    res.json({
+      success: true,
+      data: {
+        status: 'DEFEAT',
+        isCorrect: false,
+        completed: true,
+        punishMove: reply.uci,
+        computerReply: reply.uci,
+        currentFen: session.currentFen,
+        movesLeft,
+        maxMoves: FREE_MAX_RED_MOVES,
+        defeatReason: isInCheck(afterBlack, 'r')
+          ? 'Đỏ bị chiếu hết. Đại hiệp đã thất thủ — bấm "Đánh Lại" để thử cách khác!'
+          : 'Đỏ hết nước đi hợp lệ. Đại hiệp đã thất thủ — bấm "Đánh Lại" để thử cách khác!',
+      },
+    });
+    return;
+  }
+
+  // Quá giới hạn nước Đỏ mà chưa chiếu hết -> thua.
+  if (session.redMoves >= FREE_MAX_RED_MOVES) {
+    session.status = 'DEFEAT';
+    res.json({
+      success: true,
+      data: {
+        status: 'DEFEAT',
+        isCorrect: false,
+        completed: true,
+        punishMove: reply.uci,
+        computerReply: reply.uci,
+        currentFen: session.currentFen,
+        movesLeft: 0,
+        maxMoves: FREE_MAX_RED_MOVES,
+        defeatReason: `Đã quá ${FREE_MAX_RED_MOVES} nước mà chưa chiếu hết Đen. Bấm "Đánh Lại" để thử cách giải ngắn hơn!`,
+      },
+    });
+    return;
+  }
+
+  res.json({
+    success: true,
+    data: {
+      status: 'CONTINUE',
+      isCorrect: true,
+      completed: false,
+      computerReply: reply.uci,
+      currentFen: session.currentFen,
+      movesLeft,
+      maxMoves: FREE_MAX_RED_MOVES,
+    },
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -263,7 +491,8 @@ export const PuzzleController = {
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
 
-    let list = loadPuzzles();
+    const today = todayString();
+    let list = loadPuzzles().filter((p) => isUnlocked(p, today));
     if (tier) list = list.filter((p) => p.tier === tier);
 
     const total = list.length;
@@ -286,6 +515,10 @@ export const PuzzleController = {
   getDailyPuzzles: async (req: Request, res: Response) => {
     const requested = String(req.query.date || '');
     const date = isValidDateString(requested) ? requested : todayString();
+    if (date > todayString()) {
+      res.status(403).json({ success: false, error: 'Thế cờ ngày tương lai chưa mở khóa.' });
+      return;
+    }
     res.json({ success: true, data: dailyPayload(date) });
   },
 
@@ -293,6 +526,10 @@ export const PuzzleController = {
     const requested = String(req.params.date || '');
     if (!isValidDateString(requested)) {
       res.status(400).json({ success: false, error: 'Ngày không hợp lệ (YYYY-MM-DD).' });
+      return;
+    }
+    if (requested > todayString()) {
+      res.status(403).json({ success: false, error: 'Thế cờ ngày tương lai chưa mở khóa.' });
       return;
     }
     res.json({ success: true, data: dailyPayload(requested) });
@@ -310,6 +547,13 @@ export const PuzzleController = {
       res.status(404).json({ success: false, error: 'Không tìm thấy thế cờ.' });
       return;
     }
+    if (!isUnlocked(puzzle, todayString())) {
+      res.status(403).json({
+        success: false,
+        error: `Thế cờ chưa mở khóa — sẽ mở vào ngày ${unlockDateOf(puzzle)}.`,
+      });
+      return;
+    }
     res.json({ success: true, data: toPublicPuzzle(puzzle) });
   },
 
@@ -319,7 +563,14 @@ export const PuzzleController = {
       res.status(404).json({ success: false, error: 'Không tìm thấy thế cờ.' });
       return;
     }
-    if (puzzle.branches.length === 0) {
+    if (!isUnlocked(puzzle, todayString())) {
+      res.status(403).json({
+        success: false,
+        error: `Thế cờ chưa mở khóa — sẽ mở vào ngày ${unlockDateOf(puzzle)}.`,
+      });
+      return;
+    }
+    if (puzzle.mode === 'TREE' && puzzle.branches.length === 0) {
       res.status(422).json({ success: false, error: 'Thế cờ chưa có cây lời giải.' });
       return;
     }
@@ -328,6 +579,9 @@ export const PuzzleController = {
     const session: PuzzleSession = {
       sessionId: randomUUID(),
       puzzleId: puzzle.id,
+      mode: puzzle.mode,
+      tier: puzzle.tier,
+      redMoves: 0,
       userId: req.user?.userId ?? null,
       currentFen: puzzle.fen,
       expected: puzzle.branches,
@@ -346,6 +600,9 @@ export const PuzzleController = {
         fen: puzzle.fen,
         currentFen: puzzle.fen,
         status: session.status,
+        puzzleMode: puzzle.mode,
+        maxMoves: puzzle.mode === 'FREE' ? FREE_MAX_RED_MOVES : null,
+        movesLeft: puzzle.mode === 'FREE' ? FREE_MAX_RED_MOVES : null,
         mode: req.body?.mode || 'TRADITIONAL',
         sessionType: req.body?.sessionType || 'RANKED',
         expiresAt: new Date(session.expiresAt).toISOString(),
@@ -370,6 +627,11 @@ export const PuzzleController = {
       .toLowerCase();
     if (!/^[a-i][0-9][a-i][0-9]$/.test(moveUci)) {
       res.status(400).json({ success: false, error: 'Nước đi không hợp lệ.' });
+      return;
+    }
+
+    if (session.mode === 'FREE') {
+      submitFreeMove(session, moveUci, res);
       return;
     }
 
