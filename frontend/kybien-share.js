@@ -357,8 +357,8 @@ window.kbSharePuzzle = function () {
     var q = new URLSearchParams(location.search).get('challenge');
     if (q && token()) { openModal(true); loadDetail(Number(q)); }
     setInterval(tick, 1000);
-    setInterval(function () { if (detail) loadDetail(detail.id, true); }, 5000);
-    setInterval(pollMineAuto, 5000); pollMineAuto();
+    setInterval(function () { if (detail) loadDetail(detail.id, true); }, 10000);
+    setInterval(pollMineAuto, 20000); pollMineAuto();
   }
   function pickTime() {
     var v = document.getElementById('kb-ch-when').value;
