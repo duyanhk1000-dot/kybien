@@ -313,8 +313,8 @@ window.kbSharePuzzle = function () {
     '<div style="max-width:460px;margin:0 auto;background:#1d1208;color:#f3e2b8;border:1px solid #d6a335;border-radius:14px;padding:18px;font-family:inherit">' +
     '<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:18px;color:#ffd36a">⚔️ Thách đấu hẹn giờ</b>' +
     '<button id="kb-ch-close" style="background:none;border:none;color:#ffd36a;font-size:22px;cursor:pointer">×</button></div>' +
-    '<div id="kb-ch-detail"></div>' +
-    '<hr style="border-color:#5a3d16">' +
+    '<div id="kb-ch-detail" style="display:none"></div>' +
+    '<div id="kb-ch-create-view">' +
     '<b>Tạo thách đấu mới</b>' +
     '<label style="display:block;margin:10px 0 4px">Thể loại</label>' +
     '<select id="kb-ch-var" style="width:100%;padding:9px;border-radius:8px"><option value="kb">Kỳ Biến</option><option value="n">Chuẩn Mực</option><option value="t">Cờ Úp</option><option value="g">Gián Điệp</option></select>' +
@@ -325,21 +325,29 @@ window.kbSharePuzzle = function () {
     '<select id="kb-ch-stake" style="width:100%;padding:9px;border-radius:8px"><option value="0">Không cược</option><option value="50">50</option><option value="100">100</option></select>' +
     '<button id="kb-ch-create" style="width:100%;margin-top:14px;padding:12px;border:none;border-radius:10px;background:#d6a335;color:#241505;font-weight:bold;font-size:15px;cursor:pointer">Tạo link thách đấu</button>' +
     '<div id="kb-ch-msg" style="margin-top:10px;font-size:14px"></div>' +
-    '<hr style="border-color:#5a3d16"><b>Thách đấu của tôi</b><div id="kb-ch-list" style="margin-top:8px;font-size:14px">Đang tải…</div>' +
+    '<hr style="border-color:#5a3d16"><b>Thách đấu của tôi</b><div id="kb-ch-list" style="margin-top:8px;font-size:14px">Đang tải…</div></div>' +
     '</div>';
   function mount() { document.body.appendChild(btn); document.body.appendChild(modal); wire(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
 
   function msg(t, ok) {
-    var el = document.getElementById('kb-ch-msg');
+    var dv = document.getElementById('kb-ch-detail');
+    var el = (dv && dv.style.display !== 'none' && document.getElementById('kb-ch-dmsg')) || document.getElementById('kb-ch-msg');
     if (el) { el.textContent = t; el.style.color = ok ? '#8be28b' : '#ff9a8a'; }
   }
-  function openModal() {
+  function showView(detailView) {
+    var dv = document.getElementById('kb-ch-detail'), cv = document.getElementById('kb-ch-create-view');
+    if (dv) dv.style.display = detailView ? 'block' : 'none';
+    if (cv) cv.style.display = detailView ? 'none' : 'block';
+  }
+  function openModal(detailView) {
     if (!token()) { alert('Đăng nhập để dùng thách đấu hẹn giờ.'); return; }
-    modal.style.display = 'block'; loadMine(); if (detail) renderDetail();
+    modal.style.display = 'block';
+    showView(!!detailView);
+    if (detailView) { if (detail) renderDetail(); } else loadMine();
   }
   function wire() {
-    btn.onclick = openModal;
+    btn.onclick = function () { openModal(false); };
     document.getElementById('kb-ch-close').onclick = function () { modal.style.display = 'none'; };
     modal.addEventListener('click', function (e) { if (e.target === modal) modal.style.display = 'none'; });
     document.getElementById('kb-ch-when').onchange = function () {
@@ -347,7 +355,7 @@ window.kbSharePuzzle = function () {
     };
     document.getElementById('kb-ch-create').onclick = create;
     var q = new URLSearchParams(location.search).get('challenge');
-    if (q && token()) { openModal(); loadDetail(Number(q)); }
+    if (q && token()) { openModal(true); loadDetail(Number(q)); }
     setInterval(tick, 1000);
     setInterval(function () { if (detail) loadDetail(detail.id, true); }, 5000);
   }
@@ -372,7 +380,7 @@ window.kbSharePuzzle = function () {
       stake: Number(document.getElementById('kb-ch-stake').value),
       scheduledAt: when
     }).then(function (d) {
-      detail = d; renderDetail(); loadMine();
+      detail = d; showView(true); renderDetail();
       var url = link(d.id);
       var text = 'Thách đấu ' + (VARS[d.variant] || d.variant) + ' lúc ' + fmtTime(d.scheduledAt) +
         (d.stake ? ', cược ' + d.stake + ' Danh Vọng' : '') + '. Nhận thách tại: ' + url;
@@ -392,7 +400,7 @@ window.kbSharePuzzle = function () {
           (c.stake ? ' · cược ' + c.stake : '') + '<br>' + fmtTime(c.scheduledAt) + ' · ' + esc(ST[c.status] || c.status) + '</div>';
       }).join('');
       Array.prototype.forEach.call(el.querySelectorAll('[data-ch]'), function (n) {
-        n.onclick = function () { loadDetail(Number(n.getAttribute('data-ch'))); };
+        n.onclick = function () { showView(true); loadDetail(Number(n.getAttribute('data-ch'))); };
       });
     }).catch(function () {});
   }
@@ -421,9 +429,15 @@ window.kbSharePuzzle = function () {
       var ready = mine ? c.challengerReady : c.opponentReady;
       html += '<button id="kb-ch-ready" ' + (ready ? 'disabled' : '') + ' style="flex:1;padding:11px;border:none;border-radius:9px;background:' + (ready ? '#555' : '#d6a335') + ';color:#241505;font-weight:bold;cursor:pointer">' + (ready ? 'Đã sẵn sàng ✅' : 'Sẵn sàng (điểm danh)') + '</button>';
     }
+    var bothReady = c.challengerReady && c.opponentReady;
+    if (c.status === 'accepted' && (mine || opp) && bothReady && Date.now() < new Date(c.scheduledAt).getTime())
+      html += '<button id="kb-ch-startnow" style="flex:1 1 100%;padding:12px;border:none;border-radius:9px;background:#2e9e5b;color:#fff;font-weight:bold;font-size:15px;cursor:pointer">⚔️ Đấu ngay (cả hai đã sẵn sàng)</button>';
     if (mine && (c.status === 'open' || c.status === 'accepted')) html += '<button id="kb-ch-cancel" style="padding:11px;border:1px solid #a33;border-radius:9px;background:none;color:#ff9a8a;cursor:pointer">Hủy</button>';
     html += '<button id="kb-ch-copy" style="padding:11px;border:1px solid #d6a335;border-radius:9px;background:none;color:#ffd36a;cursor:pointer">Sao chép link</button></div>' +
-      '<div style="font-size:12px;opacity:.75;margin-top:8px">Vào trang này trước giờ đấu 5 phút, bấm Sẵn sàng và giữ trang mở: tới giờ người thách tự tạo phòng, đối thủ tự vào phòng.</div></div>';
+      (c.status === 'accepted' && !bothReady ? '<div style="font-size:12px;opacity:.85;margin-top:8px">Cả hai cùng bấm Sẵn sàng thì sẽ hiện nút ⚔️ Đấu ngay, khỏi chờ tới giờ hẹn.</div>' : '') +
+      '<div style="font-size:12px;opacity:.75;margin-top:8px">Giữ trang mở: tới giờ (hoặc khi bấm Đấu ngay) người thách tự tạo phòng, đối thủ tự vào phòng.</div>' +
+      '<div id="kb-ch-dmsg" style="margin-top:8px;font-size:14px"></div></div>' +
+      '<button id="kb-ch-back" style="background:none;border:none;color:#ffd36a;cursor:pointer;padding:4px 0;font-size:14px">← Tạo thách đấu mới / danh sách của tôi</button>';
     el.innerHTML = html;
     var a = document.getElementById('kb-ch-accept');
     if (a) a.onclick = function () { api('/' + c.id + '/accept', 'POST').then(function (d) { detail = d; renderDetail(); loadMine(); }).catch(function (e) { msg(e.message); }); };
@@ -431,6 +445,14 @@ window.kbSharePuzzle = function () {
     if (r) r.onclick = function () { api('/' + c.id + '/ready', 'POST').then(function (d) { detail = d; renderDetail(); }).catch(function (e) { msg(e.message); }); };
     var x = document.getElementById('kb-ch-cancel');
     if (x) x.onclick = function () { api('/' + c.id + '/cancel', 'POST').then(function (d) { detail = d; renderDetail(); loadMine(); }).catch(function (e) { msg(e.message); }); };
+    var sn = document.getElementById('kb-ch-startnow');
+    if (sn) sn.onclick = function () {
+      sn.disabled = true; sn.textContent = 'Đang bắt đầu…';
+      api('/' + c.id + '/start-now', 'POST').then(function (d) { detail = d; renderDetail(); maybeStart(); })
+        .catch(function (e) { msg(e.message); renderDetail(); });
+    };
+    var bk = document.getElementById('kb-ch-back');
+    if (bk) bk.onclick = function () { showView(false); loadMine(); };
     var cp = document.getElementById('kb-ch-copy');
     if (cp) cp.onclick = function () { if (navigator.clipboard) navigator.clipboard.writeText(link(c.id)); msg('Đã sao chép link thách đấu.', true); };
   }
