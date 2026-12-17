@@ -87,7 +87,7 @@ async function refresh(r: ChallengeRow): Promise<ChallengeRow> {
 }
 
 async function load(id: number): Promise<ChallengeRow | null> {
-  const rows = await prisma.$queryRawUnsafe<ChallengeRow[]>(SELECT + ' WHERE c.id = $1', id);
+  const rows = await prisma.$queryRawUnsafe<ChallengeRow[]>(SELECT + ' WHERE c.id = $1::int', id);
   return rows[0] ? refresh(rows[0]) : null;
 }
 
@@ -109,7 +109,7 @@ export class ChallengeController {
       await ensureTable();
       const rows = await prisma.$queryRawUnsafe<ChallengeRow[]>(
         `INSERT INTO scheduled_challenges (challenger_id, variant, stake, scheduled_at)
-         VALUES ($1, $2, $3, $4) RETURNING id`, userId, variant, stake, when.toISOString());
+         VALUES ($1::int, $2::text, $3::int, $4::timestamptz) RETURNING id`, userId, variant, stake, when.toISOString());
       const full = await load(rows[0].id);
       return res.json(shape(full!));
     } catch (e) {
@@ -124,7 +124,7 @@ export class ChallengeController {
       if (!userId) return res.status(401).json({ error: 'Cần đăng nhập.' });
       await ensureTable();
       const rows = await prisma.$queryRawUnsafe<ChallengeRow[]>(
-        SELECT + ' WHERE c.challenger_id = $1 OR c.opponent_id = $1 ORDER BY c.scheduled_at DESC LIMIT 20', userId);
+        SELECT + ' WHERE c.challenger_id = $1::int OR c.opponent_id = $1::int ORDER BY c.scheduled_at DESC LIMIT 20', userId);
       const out = [];
       for (const r of rows) out.push(shape(await refresh(r)));
       return res.json({ challenges: out });
