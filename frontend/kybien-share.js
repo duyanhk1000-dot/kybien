@@ -132,6 +132,16 @@ window.kbSharePuzzle = function () {
     watch('game-over-modal', function (el) { return el.style.display && el.style.display !== 'none' || el.classList.contains('show') || el.classList.contains('open'); });
     watch('pvpEndModal', function (el) { return el.classList.contains('show'); });
     watch('puzzle-victory-modal', function (el) { return el.style.display === 'flex'; });
+    // Dự phòng: kiểm tra mỗi giây, phòng khi observer không bắt được thay đổi
+    var iv = setInterval(function () {
+      if (touched) { clearInterval(iv); return; }
+      var a = document.getElementById('game-over-modal');
+      var b = document.getElementById('pvpEndModal');
+      var c = document.getElementById('puzzle-victory-modal');
+      if ((a && a.style.display === 'flex') || (b && b.classList.contains('show')) || (c && c.style.display === 'flex')) {
+        kbStreakTouch(); clearInterval(iv);
+      }
+    }, 1000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
