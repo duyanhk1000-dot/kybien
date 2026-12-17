@@ -358,6 +358,7 @@ window.kbSharePuzzle = function () {
     if (q && token()) { openModal(true); loadDetail(Number(q)); }
     setInterval(tick, 1000);
     setInterval(function () { if (detail) loadDetail(detail.id, true); }, 5000);
+    setInterval(pollMineAuto, 5000); pollMineAuto();
   }
   function pickTime() {
     var v = document.getElementById('kb-ch-when').value;
@@ -400,7 +401,7 @@ window.kbSharePuzzle = function () {
           (c.stake ? ' · cược ' + c.stake : '') + '<br>' + fmtTime(c.scheduledAt) + ' · ' + esc(ST[c.status] || c.status) + '</div>';
       }).join('');
       Array.prototype.forEach.call(el.querySelectorAll('[data-ch]'), function (n) {
-        n.onclick = function () { showView(true); loadDetail(Number(n.getAttribute('data-ch'))); };
+        n.onclick = function () { modal.style.display = 'block'; showView(true); loadDetail(Number(n.getAttribute('data-ch'))); };
       });
     }).catch(function () {});
   }
@@ -444,15 +445,15 @@ window.kbSharePuzzle = function () {
       html += '<button id="kb-ch-startnow" style="flex:1 1 100%;padding:12px;border:none;border-radius:9px;background:#2e9e5b;color:#fff;font-weight:bold;font-size:15px;cursor:pointer">⚔️ Đấu ngay (cả hai đã sẵn sàng)</button>';
     if (mine && (c.status === 'open' || c.status === 'accepted')) html += '<button id="kb-ch-cancel" style="padding:11px;border:1px solid #a33;border-radius:9px;background:none;color:#ff9a8a;cursor:pointer">Hủy</button>';
     html += '<button id="kb-ch-copy" style="padding:11px;border:1px solid #d6a335;border-radius:9px;background:none;color:#ffd36a;cursor:pointer">Sao chép link</button></div>' +
-      (c.status === 'accepted' && !bothReady ? '<div style="font-size:12px;opacity:.85;margin-top:8px">Cả hai cùng bấm Sẵn sàng thì sẽ hiện nút ⚔️ Đấu ngay, khỏi chờ tới giờ hẹn.</div>' : '') +
-      '<div style="font-size:12px;opacity:.75;margin-top:8px">Giữ trang mở: tới giờ (hoặc khi bấm Đấu ngay) người thách tự tạo phòng, đối thủ tự vào phòng.</div>' +
+      (c.status === 'accepted' && !bothReady ? '<div style="font-size:12px;opacity:.85;margin-top:8px">Cả hai cùng bấm Sẵn sàng là hệ thống tự đưa vào bàn cờ ngay, khỏi chờ tới giờ hẹn.</div>' : '') +
+      '<div style="font-size:12px;opacity:.75;margin-top:8px">Giữ trang Sàn Đấu mở: cả hai sẵn sàng (hoặc tới giờ hẹn) hệ thống tự tạo phòng và đưa hai bên vào bàn cờ.</div>' +
       '<div id="kb-ch-dmsg" style="margin-top:8px;font-size:14px"></div></div>' +
       '<button id="kb-ch-back" style="background:none;border:none;color:#ffd36a;cursor:pointer;padding:4px 0;font-size:14px">← Tạo thách đấu mới / danh sách của tôi</button>';
     el.innerHTML = html;
     var a = document.getElementById('kb-ch-accept');
     if (a) a.onclick = function () { api('/' + c.id + '/accept', 'POST').then(function (d) { detail = d; renderDetail(); loadMine(); }).catch(function (e) { msg(e.message); }); };
     var r = document.getElementById('kb-ch-ready');
-    if (r) r.onclick = function () { api('/' + c.id + '/ready', 'POST').then(function (d) { detail = d; renderDetail(); }).catch(function (e) { msg(e.message); }); };
+    if (r) r.onclick = function () { api('/' + c.id + '/ready', 'POST').then(function (d) { detail = d; renderDetail(); maybeStart(); }).catch(function (e) { msg(e.message); }); };
     var x = document.getElementById('kb-ch-cancel');
     if (x) x.onclick = function () { api('/' + c.id + '/cancel', 'POST').then(function (d) { detail = d; renderDetail(); loadMine(); }).catch(function (e) { msg(e.message); }); };
     var sn = document.getElementById('kb-ch-startnow');
@@ -471,7 +472,28 @@ window.kbSharePuzzle = function () {
   function tick() {
     var el = document.getElementById('kb-ch-count');
     if (el && detail) el.textContent = countdown(detail.scheduledAt);
+    if (isOnlineOn()) modal.style.display = 'none';
     maybeStart();
+  }
+  // Tự dò thách đấu của tôi mỗi 5s kể cả khi cửa sổ đóng: tới giờ / cả hai sẵn sàng
+  // thì tự nạp chi tiết để tạo phòng + vào phòng, không cần mở lại cửa sổ hay copy link.
+  function pollMineAuto() {
+    if (!token() || isOnlineOn()) return;
+    api('/mine').then(function (d) {
+      var now = Date.now();
+      var c = (d.challenges || []).filter(function (x) {
+        return (x.status === 'accepted' || x.status === 'room_created') &&
+          (new Date(x.scheduledAt).getTime() <= now || (x.challengerReady && x.opponentReady));
+      })[0];
+      if (!c) return;
+      if (modal.style.display !== 'none' && detail && detail.id !== c.id) return;
+      if (c.status === 'accepted' && c.challengerReady && c.opponentReady &&
+          new Date(c.scheduledAt).getTime() > now) {
+        api('/' + c.id + '/start-now', 'POST').then(function (dd) {
+          detail = dd; renderDetail(); maybeStart();
+        }).catch(function () { loadDetail(c.id, true); });
+      } else loadDetail(c.id, true);
+    }).catch(function () {});
   }
   function isOnlineOn() {
     try { return !!((window.online && window.online.on) || (typeof online !== 'undefined' && online && online.on)); }
