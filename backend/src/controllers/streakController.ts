@@ -42,6 +42,13 @@ function isoWeek(dateStr: string): string {
   return d.getUTCFullYear() + '-W' + String(week).padStart(2, '0');
 }
 
+
+function fmtDate(v: Date | string | null | undefined): string | null {
+  if (!v) return null;
+  if (typeof v === 'string') return v.slice(0, 10);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(v);
+}
+
 interface StreakRow { current_streak: number; best_streak: number; last_date: Date | string | null; freeze_week: string | null }
 
 export class StreakController {
@@ -54,7 +61,7 @@ export class StreakController {
       const rows = await prisma.$queryRawUnsafe<StreakRow[]>(
         'SELECT current_streak, best_streak, last_date, freeze_week FROM user_streaks WHERE user_id = $1', userId);
       const row = rows[0];
-      const last = row?.last_date ? String(row.last_date).slice(0, 10) : null;
+      const last = fmtDate(row?.last_date);
       if (last === today) {
         return res.json({ streak: row!.current_streak, best: row!.best_streak, alreadyToday: true, expGained: 0, freezeUsed: false });
       }
@@ -95,7 +102,7 @@ export class StreakController {
         'SELECT current_streak, best_streak, last_date, freeze_week FROM user_streaks WHERE user_id = $1', userId);
       const row = rows[0];
       const today = vnToday();
-      const last = row?.last_date ? String(row.last_date).slice(0, 10) : null;
+      const last = fmtDate(row?.last_date);
       const alive = !!row && (last === today || last === addDays(today, -1) || last === addDays(today, -2));
       return res.json({ streak: alive ? row!.current_streak : 0, best: row?.best_streak || 0, playedToday: last === today });
     } catch (e) {
