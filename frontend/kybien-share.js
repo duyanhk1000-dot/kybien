@@ -307,7 +307,7 @@ window.kbSharePuzzle = function () {
   var btn = document.createElement('button');
   btn.textContent = '⚔️ Hẹn đấu';
   btn.style.cssText = 'position:fixed;left:14px;bottom:84px;z-index:99998;background:rgba(32,18,8,.95);color:#ffd36a;border:1px solid #d6a335;border-radius:999px;padding:10px 16px;font-weight:bold;font-size:14px;cursor:pointer;box-shadow:0 6px 24px rgba(0,0,0,.5)';
-  var modal = document.createElement('div');
+  var modal = document.createElement('div'); modal.id = 'kb-ch-modal';
   modal.style.cssText = 'display:none;position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.65);overflow:auto;padding:18px 10px;box-sizing:border-box';
   modal.innerHTML =
     '<div style="max-width:460px;margin:0 auto;background:#1d1208;color:#f3e2b8;border:1px solid #d6a335;border-radius:14px;padding:18px;font-family:inherit">' +
@@ -555,4 +555,45 @@ window.kbSharePuzzle = function () {
       setTimeout(function () { clearInterval(watch); }, 60000);
     }
   }
+})();
+
+// Luận Chiến thành bong bóng dưới nút Hẹn đấu: chỉ người chơi trong ván
+// (online.on) mới thấy bong bóng và mở được; khán giả/ngoài ván không thấy.
+(function () {
+  if (!/\/p\/arena\.html/.test(location.pathname)) return;
+  var bubble, panel, open = false;
+  function onlineOn() {
+    try { return !!((window.online && window.online.on) || (typeof online !== 'undefined' && online && online.on)); }
+    catch (e) { return false; }
+  }
+  function build() {
+    var card = document.getElementById('room-chat-card');
+    if (!card || bubble) return;
+    bubble = document.createElement('button');
+    bubble.type = 'button';
+    bubble.textContent = '⚔️ Luận Chiến';
+    bubble.style.cssText = 'position:fixed;left:14px;bottom:14px;z-index:9998;background:#3a2410;color:#ffd54f;border:1px solid #ffd54f;border-radius:999px;padding:10px 16px;font-weight:700;display:none;cursor:pointer';
+    panel = document.createElement('div');
+    panel.style.cssText = 'position:fixed;left:14px;bottom:64px;z-index:9998;width:min(92vw,360px);max-height:60vh;overflow:auto;display:none;background:#241708;border:1px solid #ffd54f;border-radius:14px;padding:10px';
+    document.body.appendChild(bubble);
+    document.body.appendChild(panel);
+    panel.appendChild(card);
+    card.style.display = '';
+    bubble.onclick = function () {
+      open = !open;
+      panel.style.display = open ? 'block' : 'none';
+    };
+  }
+  setInterval(function () {
+    build();
+    if (!bubble) return;
+    var on = onlineOn();
+    bubble.style.display = on ? 'block' : 'none';
+    if (!on) { open = false; panel.style.display = 'none'; }
+    // Vào được ván thì tự đóng cửa sổ thách đấu.
+    if (on) {
+      var m = document.getElementById('kb-ch-modal');
+      if (m) m.style.display = 'none';
+    }
+  }, 1000);
 })();
