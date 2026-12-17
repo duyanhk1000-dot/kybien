@@ -56,7 +56,7 @@ const apiLimiter = rateLimit({
   legacyHeaders: false,
   skip: (req) =>
     req.method === 'OPTIONS' || // CORS preflight không tính
-    (req.method === 'GET' && req.path === '/stats/online'), // endpoint thống kê public, frontend poll liên tục
+    (req.method === 'GET' && (req.path === '/stats/online' || req.path.startsWith('/challenges'))), // endpoint thống kê public, frontend poll liên tục
   handler: (_req, res) => {
     res.status(429).json({ error: 'Bạn gửi quá nhiều yêu cầu, vui lòng thử lại sau ít phút.' });
   },
