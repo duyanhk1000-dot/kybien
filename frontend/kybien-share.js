@@ -270,3 +270,210 @@ window.kbSharePuzzle = function () {
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build); else build();
 })();
+// --- Thách đấu hẹn giờ v1 (Sàn Đấu): tạo link, nhận thách, điểm danh, tới giờ tự vào phòng ---
+// Cược Danh Vọng chỉ ghi nhận/hiển thị, chưa trừ/cộng điểm. Bỏ cuộc chỉ ghi trạng thái.
+(function () {
+  if (location.pathname.indexOf('/p/arena.html') === -1) return;
+  var API = 'https://kybien-backend.onrender.com/api/challenges';
+  var VARS = { kb: 'Kỳ Biến', n: 'Chuẩn Mực', t: 'Cờ Úp', g: 'Gián Điệp' };
+  var ST = { open: 'Đang chờ người nhận', accepted: 'Đã nhận thách', room_created: 'Phòng đã tạo', forfeit: 'Bỏ cuộc', expired: 'Hết hạn', cancelled: 'Đã hủy' };
+  var detail = null, acted = {};
+  function token() { try { return localStorage.getItem('kybien_jwt_token'); } catch (e) { return null; } }
+  function myId() {
+    try {
+      var p = JSON.parse(atob(token().split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      return p.userId || p.id || null;
+    } catch (e) { return null; }
+  }
+  function api(path, method, body) {
+    return fetch(API + path, {
+      method: method || 'GET',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() },
+      body: body ? JSON.stringify(body) : undefined
+    }).then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || 'Lỗi máy chủ'); return d; }); });
+  }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function fmtTime(iso) {
+    return new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+  function countdown(iso) {
+    var ms = new Date(iso).getTime() - Date.now();
+    if (ms <= 0) return 'đã tới giờ đấu';
+    var s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
+    return 'còn ' + (d ? d + ' ngày ' : '') + (h ? h + ' giờ ' : '') + m + ' phút ' + ss + ' giây';
+  }
+  function link(id) { return 'https://kybien.blogspot.com/p/arena.html?challenge=' + id; }
+
+  var btn = document.createElement('button');
+  btn.textContent = '⚔️ Hẹn đấu';
+  btn.style.cssText = 'position:fixed;left:14px;bottom:84px;z-index:99998;background:rgba(32,18,8,.95);color:#ffd36a;border:1px solid #d6a335;border-radius:999px;padding:10px 16px;font-weight:bold;font-size:14px;cursor:pointer;box-shadow:0 6px 24px rgba(0,0,0,.5)';
+  var modal = document.createElement('div');
+  modal.style.cssText = 'display:none;position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.65);overflow:auto;padding:18px 10px;box-sizing:border-box';
+  modal.innerHTML =
+    '<div style="max-width:460px;margin:0 auto;background:#1d1208;color:#f3e2b8;border:1px solid #d6a335;border-radius:14px;padding:18px;font-family:inherit">' +
+    '<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:18px;color:#ffd36a">⚔️ Thách đấu hẹn giờ</b>' +
+    '<button id="kb-ch-close" style="background:none;border:none;color:#ffd36a;font-size:22px;cursor:pointer">×</button></div>' +
+    '<div id="kb-ch-detail"></div>' +
+    '<hr style="border-color:#5a3d16">' +
+    '<b>Tạo thách đấu mới</b>' +
+    '<label style="display:block;margin:10px 0 4px">Thể loại</label>' +
+    '<select id="kb-ch-var" style="width:100%;padding:9px;border-radius:8px"><option value="kb">Kỳ Biến</option><option value="n">Chuẩn Mực</option><option value="t">Cờ Úp</option><option value="g">Gián Điệp</option></select>' +
+    '<label style="display:block;margin:10px 0 4px">Giờ đấu</label>' +
+    '<select id="kb-ch-when" style="width:100%;padding:9px;border-radius:8px"><option value="15">Sau 15 phút</option><option value="60">Sau 1 giờ</option><option value="tonight">Tối nay 20:00</option><option value="custom">Tự chọn giờ</option></select>' +
+    '<input id="kb-ch-custom" type="datetime-local" style="display:none;width:100%;padding:9px;border-radius:8px;margin-top:6px;box-sizing:border-box">' +
+    '<label style="display:block;margin:10px 0 4px">Cược Danh Vọng (chỉ ghi nhận, chưa trừ điểm)</label>' +
+    '<select id="kb-ch-stake" style="width:100%;padding:9px;border-radius:8px"><option value="0">Không cược</option><option value="50">50</option><option value="100">100</option></select>' +
+    '<button id="kb-ch-create" style="width:100%;margin-top:14px;padding:12px;border:none;border-radius:10px;background:#d6a335;color:#241505;font-weight:bold;font-size:15px;cursor:pointer">Tạo link thách đấu</button>' +
+    '<div id="kb-ch-msg" style="margin-top:10px;font-size:14px"></div>' +
+    '<hr style="border-color:#5a3d16"><b>Thách đấu của tôi</b><div id="kb-ch-list" style="margin-top:8px;font-size:14px">Đang tải…</div>' +
+    '</div>';
+  function mount() { document.body.appendChild(btn); document.body.appendChild(modal); wire(); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
+
+  function msg(t, ok) {
+    var el = document.getElementById('kb-ch-msg');
+    if (el) { el.textContent = t; el.style.color = ok ? '#8be28b' : '#ff9a8a'; }
+  }
+  function openModal() {
+    if (!token()) { alert('Đăng nhập để dùng thách đấu hẹn giờ.'); return; }
+    modal.style.display = 'block'; loadMine(); if (detail) renderDetail();
+  }
+  function wire() {
+    btn.onclick = openModal;
+    document.getElementById('kb-ch-close').onclick = function () { modal.style.display = 'none'; };
+    modal.addEventListener('click', function (e) { if (e.target === modal) modal.style.display = 'none'; });
+    document.getElementById('kb-ch-when').onchange = function () {
+      document.getElementById('kb-ch-custom').style.display = this.value === 'custom' ? 'block' : 'none';
+    };
+    document.getElementById('kb-ch-create').onclick = create;
+    var q = new URLSearchParams(location.search).get('challenge');
+    if (q && token()) { openModal(); loadDetail(Number(q)); }
+    setInterval(tick, 1000);
+    setInterval(function () { if (detail) loadDetail(detail.id, true); }, 5000);
+  }
+  function pickTime() {
+    var v = document.getElementById('kb-ch-when').value;
+    if (v === 'custom') {
+      var c = document.getElementById('kb-ch-custom').value;
+      return c ? new Date(c).toISOString() : null;
+    }
+    if (v === 'tonight') {
+      var d = new Date(); d.setHours(20, 0, 0, 0);
+      if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
+      return d.toISOString();
+    }
+    return new Date(Date.now() + Number(v) * 60000).toISOString();
+  }
+  function create() {
+    var when = pickTime();
+    if (!when) { msg('Chọn giờ đấu trước đã.'); return; }
+    api('', 'POST', {
+      variant: document.getElementById('kb-ch-var').value,
+      stake: Number(document.getElementById('kb-ch-stake').value),
+      scheduledAt: when
+    }).then(function (d) {
+      detail = d; renderDetail(); loadMine();
+      var url = link(d.id);
+      var text = 'Thách đấu ' + (VARS[d.variant] || d.variant) + ' lúc ' + fmtTime(d.scheduledAt) +
+        (d.stake ? ', cược ' + d.stake + ' Danh Vọng' : '') + '. Nhận thách tại: ' + url;
+      if (navigator.share) navigator.share({ text: text }).catch(function () {});
+      else if (navigator.clipboard) navigator.clipboard.writeText(text).catch(function () {});
+      msg('Đã tạo! Link thách đấu: ' + url + ' (đã sao chép/chia sẻ)', true);
+    }).catch(function (e) { msg(e.message); });
+  }
+  function loadMine() {
+    if (!token()) return;
+    api('/mine').then(function (d) {
+      var el = document.getElementById('kb-ch-list'); if (!el) return;
+      if (!d.challenges.length) { el.textContent = 'Chưa có thách đấu nào.'; return; }
+      el.innerHTML = d.challenges.map(function (c) {
+        return '<div data-ch="' + c.id + '" style="padding:8px;border:1px solid #5a3d16;border-radius:8px;margin-bottom:6px;cursor:pointer">' +
+          '<b>' + esc(c.challengerName) + '</b> vs <b>' + esc(c.opponentName || '…') + '</b> · ' + esc(VARS[c.variant] || c.variant) +
+          (c.stake ? ' · cược ' + c.stake : '') + '<br>' + fmtTime(c.scheduledAt) + ' · ' + esc(ST[c.status] || c.status) + '</div>';
+      }).join('');
+      Array.prototype.forEach.call(el.querySelectorAll('[data-ch]'), function (n) {
+        n.onclick = function () { loadDetail(Number(n.getAttribute('data-ch'))); };
+      });
+    }).catch(function () {});
+  }
+  function loadDetail(id, quiet) {
+    if (!id || !token()) return;
+    api('/' + id).then(function (d) { detail = d; renderDetail(); maybeStart(); })
+      .catch(function (e) { if (!quiet) msg(e.message); });
+  }
+  function renderDetail() {
+    var el = document.getElementById('kb-ch-detail'); if (!el || !detail) return;
+    var c = detail, me = myId();
+    var mine = me === c.challengerId, opp = me === c.opponentId;
+    var html = '<div style="background:#2a1a0b;border:1px solid #5a3d16;border-radius:10px;padding:12px;margin:12px 0">' +
+      '<b style="color:#ffd36a">' + esc(c.challengerName) + '</b> thách <b style="color:#ffd36a">' + esc(c.opponentName || 'kỳ thủ nào nhận link') + '</b><br>' +
+      esc(VARS[c.variant] || c.variant) + (c.stake ? ' · cược ' + c.stake + ' Danh Vọng (ghi nhận)' : ' · không cược') + '<br>' +
+      'Giờ đấu: <b>' + fmtTime(c.scheduledAt) + '</b> · <span id="kb-ch-count">' + countdown(c.scheduledAt) + '</span><br>' +
+      'Trạng thái: ' + esc(ST[c.status] || c.status) +
+      (c.status === 'accepted' || c.status === 'room_created'
+        ? '<br>Điểm danh: ' + esc(c.challengerName) + ' ' + (c.challengerReady ? '✅' : '⏳') +
+          ' · ' + esc(c.opponentName || '') + ' ' + (c.opponentReady ? '✅' : '⏳') : '') +
+      (c.roomCode ? '<br>Mã phòng: <b>' + esc(c.roomCode) + '</b>' : '') +
+      (c.status === 'forfeit' ? '<br>Người thắng danh nghĩa: ' + esc(c.winnerId === c.challengerId ? c.challengerName : c.opponentName) + ' (chưa tính Elo/cược)' : '') +
+      '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">';
+    if (c.status === 'open' && !mine) html += '<button id="kb-ch-accept" style="flex:1;padding:11px;border:none;border-radius:9px;background:#2e9e5b;color:#fff;font-weight:bold;cursor:pointer">Nhận thách</button>';
+    if ((c.status === 'accepted' || c.status === 'room_created') && (mine || opp)) {
+      var ready = mine ? c.challengerReady : c.opponentReady;
+      html += '<button id="kb-ch-ready" ' + (ready ? 'disabled' : '') + ' style="flex:1;padding:11px;border:none;border-radius:9px;background:' + (ready ? '#555' : '#d6a335') + ';color:#241505;font-weight:bold;cursor:pointer">' + (ready ? 'Đã sẵn sàng ✅' : 'Sẵn sàng (điểm danh)') + '</button>';
+    }
+    if (mine && (c.status === 'open' || c.status === 'accepted')) html += '<button id="kb-ch-cancel" style="padding:11px;border:1px solid #a33;border-radius:9px;background:none;color:#ff9a8a;cursor:pointer">Hủy</button>';
+    html += '<button id="kb-ch-copy" style="padding:11px;border:1px solid #d6a335;border-radius:9px;background:none;color:#ffd36a;cursor:pointer">Sao chép link</button></div>' +
+      '<div style="font-size:12px;opacity:.75;margin-top:8px">Vào trang này trước giờ đấu 5 phút, bấm Sẵn sàng và giữ trang mở: tới giờ người thách tự tạo phòng, đối thủ tự vào phòng.</div></div>';
+    el.innerHTML = html;
+    var a = document.getElementById('kb-ch-accept');
+    if (a) a.onclick = function () { api('/' + c.id + '/accept', 'POST').then(function (d) { detail = d; renderDetail(); loadMine(); }).catch(function (e) { msg(e.message); }); };
+    var r = document.getElementById('kb-ch-ready');
+    if (r) r.onclick = function () { api('/' + c.id + '/ready', 'POST').then(function (d) { detail = d; renderDetail(); }).catch(function (e) { msg(e.message); }); };
+    var x = document.getElementById('kb-ch-cancel');
+    if (x) x.onclick = function () { api('/' + c.id + '/cancel', 'POST').then(function (d) { detail = d; renderDetail(); loadMine(); }).catch(function (e) { msg(e.message); }); };
+    var cp = document.getElementById('kb-ch-copy');
+    if (cp) cp.onclick = function () { if (navigator.clipboard) navigator.clipboard.writeText(link(c.id)); msg('Đã sao chép link thách đấu.', true); };
+  }
+  function tick() {
+    var el = document.getElementById('kb-ch-count');
+    if (el && detail) el.textContent = countdown(detail.scheduledAt);
+    maybeStart();
+  }
+  // Tới giờ: người thách tạo phòng riêng rồi lưu mã; đối thủ thấy mã thì tự vào.
+  function maybeStart() {
+    if (!detail || !token()) return;
+    var c = detail, me = myId();
+    if (Date.now() < new Date(c.scheduledAt).getTime()) return;
+    if (me === c.challengerId && c.status === 'accepted' && !acted['create' + c.id]) {
+      acted['create' + c.id] = true;
+      try {
+        var vs = document.getElementById('mode_variant'); if (vs) vs.value = c.variant;
+        var md = document.getElementById('mode');
+        if (md && md.value !== '2p_online') { md.value = '2p_online'; if (typeof onModeChange === 'function') onModeChange(); }
+        var pv = document.getElementById('chk-private-room'); if (pv) pv.checked = true;
+        if (typeof createRoom === 'function') createRoom();
+      } catch (e) {}
+      var tries = 0;
+      var iv = setInterval(function () {
+        tries++;
+        var st = document.getElementById('st');
+        var m = st && st.textContent.match(/KB-[A-Z0-9]{3,8}/i);
+        if (m) {
+          clearInterval(iv);
+          api('/' + c.id + '/room', 'POST', { roomCode: m[0].toUpperCase() })
+            .then(function (d) { detail = d; renderDetail(); }).catch(function () {});
+        } else if (tries > 30) clearInterval(iv);
+      }, 1000);
+    }
+    if (me === c.opponentId && c.status === 'room_created' && c.roomCode && !acted['join' + c.id]) {
+      acted['join' + c.id] = true;
+      try {
+        var vs2 = document.getElementById('mode_variant'); if (vs2) vs2.value = c.variant;
+        var md2 = document.getElementById('mode');
+        if (md2 && md2.value !== '2p_online') { md2.value = '2p_online'; if (typeof onModeChange === 'function') onModeChange(); }
+        if (typeof joinRoomByCode === 'function') joinRoomByCode(c.roomCode);
+        modal.style.display = 'none';
+      } catch (e) {}
+    }
+  }
+})();
