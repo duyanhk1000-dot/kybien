@@ -496,8 +496,14 @@ window.kbSharePuzzle = function () {
     }).catch(function () {});
   }
   function isOnlineOn() {
-    try { return !!((window.online && window.online.on) || (typeof online !== 'undefined' && online && online.on)); }
-    catch (e) { return false; }
+    try {
+      if ((window.online && window.online.on) || (typeof online !== 'undefined' && online && online.on)) return true;
+    } catch (e) {}
+    // Dự phòng: nhận diện đang trong ván qua DOM (biến online có thể không lộ ra ngoài)
+    var card = document.getElementById('room-chat-card');
+    if (card && card.style.display !== 'none' && card.offsetParent !== null) return true;
+    var t = document.body ? document.body.innerText : '';
+    return /Bạn cầm quân (ĐỎ|ĐEN)/.test(t) && /Kết nối trận thành công|khôi phục phòng đấu/.test(t);
   }
   function joinChallengeRoom(c) {
     try {
@@ -563,8 +569,11 @@ window.kbSharePuzzle = function () {
   if (!/\/p\/arena\.html/.test(location.pathname)) return;
   var bubble, panel, open = false;
   function onlineOn() {
-    try { return !!((window.online && window.online.on) || (typeof online !== 'undefined' && online && online.on)); }
-    catch (e) { return false; }
+    try {
+      if ((window.online && window.online.on) || (typeof online !== 'undefined' && online && online.on)) return true;
+    } catch (e) {}
+    var t = document.body ? document.body.innerText : '';
+    return /Bạn cầm quân (ĐỎ|ĐEN)/.test(t) && /Kết nối trận thành công|khôi phục phòng đấu/.test(t);
   }
   function build() {
     var card = document.getElementById('room-chat-card');
