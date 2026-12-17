@@ -284,6 +284,15 @@ class MatchmakingManager {
     return this.activeRooms.get(roomId);
   }
 
+  // Phòng còn sống trong bộ nhớ máy chủ không (mã còn tra được + phòng còn đó).
+  // Phòng chỉ nằm trong RAM: máy chủ khởi động lại / chủ phòng rớt quá 20s là mất,
+  // trong khi mã phòng của thách đấu vẫn lưu ở DB — thách đấu dùng hàm này để
+  // phát hiện mã chết và tự tạo lại phòng thay vì kẹt ở mã không vào được.
+  public hasRoomCode(roomCode: string): boolean {
+    const roomId = this.privateCodeToRoomId.get((roomCode || '').trim().toUpperCase());
+    return !!roomId && this.activeRooms.has(roomId);
+  }
+
   public removeRoom(roomId: string): void {
     const room = this.activeRooms.get(roomId);
     if (room && room.roomCode) {
@@ -430,7 +439,7 @@ class MatchmakingManager {
               this.removeRoom(roomId);
               this.pendingRoomDeletions.delete(roomId);
               if (broadcastFn) broadcastFn();
-            }, 20000);
+            }, 300000); // giữ phòng chờ 5 phút khi chủ phòng rớt mạng (thách đấu hẹn giờ)
             this.pendingRoomDeletions.set(roomId, timer);
           }
         }
