@@ -171,6 +171,7 @@ function createPvPRoom(io: Server, realPlayers: QueuedPlayer[], botsNeeded: numb
     })),
   });
 
+  setTimeout(() => emitBotChat(io, room, 'start'), 2500);
   // Bắt đầu vòng 1 (Server chạy startRound)
   startServerRound(io, room);
 }
@@ -209,6 +210,7 @@ function startServerRound(io: Server, room: PvPRoom) {
 
   // Đồng bộ danh sách 8 người chơi (HP, Level, Streaks)
   broadcastPlayersSummary(io, room);
+  if (room.round > 1 && Math.random() < 0.45) setTimeout(() => emitBotChat(io, room, 'round'), 4000 + Math.random() * 8000);
 
   // Bộ đếm thời gian chuẩn bị
   if (room.timerInterval) clearInterval(room.timerInterval);
@@ -440,6 +442,26 @@ async function handleMatchEnded(io: Server, room: PvPRoom, winner?: any) {
   console.log(`[CHS Server] Kết thúc phòng ${room.id}!`);
 }
 
+
+// ===== Chat trong ván Huyền Sử + bot chat như người chơi (2026-12-17) =====
+const BOT_CHAT_LINES: Record<string, string[]> = {
+  start: ['Vào ván rồi, chúc mọi người may mắn!', 'Ván này tui quyết tâm top 1', 'Ai chơi hệ gì khai luôn đi', 'Chào cả nhà, nhẹ tay với tui nha'],
+  round: ['Đội hình bắt đầu ra dáng rồi', 'Đang tích tiền lên cấp, đừng đánh tui', 'Shop hôm nay hên quá', 'Cần thêm 1 con nữa là lên sao', 'Ai cũng mạnh, vòng này căng'],
+  reply: ['Ừ đúng rồi', 'Haha chuẩn', 'Để xem vòng này thế nào', 'Tui cũng đang nghĩ vậy', 'Cẩn thận đội tui nha', 'Chơi đẹp nhé mọi người'],
+  low: ['Sắp hết máu rồi, liều thôi', 'Còn ít máu, phải bung tiền', 'Đừng loại tui sớm vậy chứ'],
+};
+function emitBotChat(io: Server, room: PvPRoom, kind: string) {
+  const bots = (room.G.players || []).filter((p: any) => p.isBot && p.alive);
+  if (!bots.length) return;
+  const bot = bots[Math.floor(Math.random() * bots.length)];
+  const lines = BOT_CHAT_LINES[kind] || BOT_CHAT_LINES.round;
+  io.to(room.id).emit('chs:chat_message', {
+    id: 'bot' + Date.now() + Math.random().toString(36).slice(2, 7),
+    username: bot.name, text: lines[Math.floor(Math.random() * lines.length)],
+    ts: Date.now(), isBot: true,
+  });
+}
+
 // ==========================================
 // KHỞI ĐỘNG CÁC SỰ KIỆN SOCKET
 // ==========================================
@@ -506,6 +528,27 @@ export function setupCoHuyenSuSocket(io: Server): void {
         queue.splice(idx, 1);
         socket.emit('chs:queue_cancelled');
       }
+    });
+
+
+    // Chat riêng trong ván Huyền Sử: chỉ người thật trong phòng gửi/đọc
+    const chatLastAt = new Map<string, number>();
+    socket.on('chs:chat_send', (data: any) => {
+      const roomId = socketToRoomId.get(socket.id);
+      if (!roomId) return;
+      const room = rooms.get(roomId);
+      const player = room?.realPlayerSockets.get(socket.id);
+      if (!room || !player) return;
+      const text = String(data?.text || '').trim().slice(0, 300);
+      if (!text) return;
+      const now = Date.now();
+      if (now - (chatLastAt.get(socket.id) || 0) < 1500) return;
+      chatLastAt.set(socket.id, now);
+      io.to(room.id).emit('chs:chat_message', {
+        id: 'm' + now + Math.random().toString(36).slice(2, 7),
+        username: player.name, text, ts: now, isBot: false,
+      });
+      if (Math.random() < 0.55) setTimeout(() => emitBotChat(io, room, 'reply'), 1800 + Math.random() * 3500);
     });
 
     // 3. Mua tướng từ cửa hàng (SERVER THỰC THI & CHỐNG HACK TIỀN / OVERFLOW)
