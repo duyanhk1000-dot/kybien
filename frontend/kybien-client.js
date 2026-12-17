@@ -1313,6 +1313,8 @@
       const renderRooms = (rooms) => {
         const listContainer = document.getElementById('kybien-rooms-list');
         if (!listContainer) return;
+        // Chỉ hiện phòng đang chờ nghênh chiến; phòng đang đấu dành cho khán giả xem ở Sàn Đấu.
+        rooms = (rooms || []).filter(r => !r.status || r.status === 'WAITING');
         if (!rooms || !rooms.length) {
           listContainer.innerHTML = `
             <div style="text-align: center; color: #a8947d; font-size: 0.85rem; padding: 12px; background: rgba(34,21,12,0.4); border-radius: 8px; border: 1px dashed #5a3d22;">

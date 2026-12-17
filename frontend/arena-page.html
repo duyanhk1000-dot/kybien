@@ -501,6 +501,16 @@
         <h3>Nhật Ký Chiến Trường</h3>
         <div id="log"></div>
       </div>
+      <!-- Chat trong ván: chỉ 2 kỳ thủ gửi được, khán giả chỉ xem (máy chủ kiểm tra) -->
+      <div class="arena-card" id="room-chat-card" style="display:none">
+        <h3>💬 Luận Chiến (Chat Ván Đấu)</h3>
+        <div id="room-chat-msgs" style="height:min(36vh,260px);overflow-y:auto;padding:4px 2px;font-size:.85rem"></div>
+        <div id="room-chat-err" style="color:#ff8a80;font-size:.75rem;min-height:0"></div>
+        <div style="display:flex;gap:6px;margin-top:6px">
+          <input type="text" id="room-chat-input" maxlength="300" placeholder="Nhập tin nhắn..." style="flex:1;min-width:0;background:#1a110a;border:1px solid var(--bd);color:#fff;padding:7px;border-radius:6px;font-size:.85rem"/>
+          <button type="button" id="room-chat-send" onclick="sendRoomChat()" style="background:#f1c40f!important;color:#1a110a!important;border:none!important;font-weight:700">Gửi</button>
+        </div>
+      </div>
     </aside>
   </div>
 
@@ -1639,11 +1649,76 @@ else if(a.k==='s')doSwap(a.r,a.c)}
 if(!acts.length&&fallback){const o=B[fallback[0]][fallback[1]];if(o)doMove(o,fallback[2],fallback[3],false)}}
 finally{REPLAY=false}
 if(!over&&turn!==online.side&&!acts.length)endTurn()}
+/* ---------- CHAT TRONG VÁN: 2 kỳ thủ gửi, khán giả chỉ xem ---------- */
+let roomChat={roomId:null,role:null,seen:{},socket:null};
+function roomChatAdd(m){
+  if(!m||roomChat.seen[m.id])return;roomChat.seen[m.id]=1;
+  const box=$('room-chat-msgs');if(!box)return;
+  const p=document.createElement('p');p.style.cssText='margin:0 0 6px;word-break:break-word';
+  const u=document.createElement('b');u.style.color='var(--ac)';u.textContent=m.username||'Kỳ thủ';
+  const t=document.createElement('span');t.style.cssText='color:var(--mu);font-size:.68rem;margin-left:5px';
+  t.textContent=m.ts?new Date(m.ts).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'}):'';
+  p.appendChild(u);p.appendChild(t);p.appendChild(document.createElement('br'));
+  p.appendChild(document.createTextNode(m.text||''));
+  box.appendChild(p);
+  while(box.children.length>100)box.removeChild(box.firstChild);
+  box.scrollTop=box.scrollHeight;
+}
+function showRoomChat(roomId,canSend){
+  roomChat.roomId=roomId;
+  const card=$('room-chat-card');if(card)card.style.display='';
+  const inp=$('room-chat-input'),btn=$('room-chat-send');
+  if(inp){inp.disabled=!canSend;inp.placeholder=canSend?'Nhập tin nhắn...':'Khán giả chỉ xem chat';}
+  if(btn)btn.disabled=!canSend;
+}
+function bindRoomChat(s){
+  if(s._kbChatBound)return;s._kbChatBound=true;
+  s.on('spectate_joined',d=>{
+    roomChat.role=d.role;
+    showRoomChat(d.roomId,d.role==='player');
+    if(d.role==='spectator')say('[Khán giả] Đang xem ván '+(d.playerWhite?d.playerWhite.username:'?')+' vs '+(d.playerBlack?d.playerBlack.username:'?')+' — chỉ xem chat, không gửi được.','#f1c40f','log-sp');
+  });
+  s.on('room_chat_history',d=>{
+    if(d.roomId!==roomChat.roomId)return;
+    const box=$('room-chat-msgs');if(box)box.innerHTML='';roomChat.seen={};
+    (d.messages||[]).forEach(roomChatAdd);
+  });
+  s.on('room_chat_message',m=>{if(m.roomId===roomChat.roomId)roomChatAdd(m)});
+  s.on('room_chat_error',e=>{
+    const el=$('room-chat-err');if(!el)return;
+    el.textContent=(e&&e.message)||'Không gửi được tin nhắn.';
+    setTimeout(()=>{el.textContent=''},4000);
+  });
+}
+function sendRoomChat(){
+  const inp=$('room-chat-input');const s=roomChat.socket||socket;
+  if(!inp||!s||!roomChat.roomId)return;
+  const text=inp.value.trim();if(!text)return;
+  s.emit('room_chat_send',{roomId:roomChat.roomId,text});
+  inp.value='';
+}
+async function spectateRoom(roomId){
+  if(typeof io==='undefined')return alert('Không thể khởi tạo kết nối máy chủ!');
+  // Socket khán giả riêng: không dùng chung socket đấu để không phá luồng
+  // initSocket (gắn sự kiện ván đấu) khi người xem chuyển sang vào đấu.
+  if(!roomChat.socket){
+    const token=localStorage.getItem('kybien_jwt_token')||'';
+    roomChat.socket=io(SERVER_API_ENDPOINT,{auth:{token}});
+    bindRoomChat(roomChat.socket);
+  }
+  showRoomChat(roomId,false);
+  const s=roomChat.socket;
+  const join=()=>s.emit('spectate_room',{roomId});
+  if(s.connected)join();else s.once('connect',join);
+}
+document.addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&document.activeElement&&document.activeElement.id==='room-chat-input')sendRoomChat();
+});
 async function initSocket(){
 if(!await ensureUser()){alert('Vui lòng đăng nhập tài khoản để sử dụng tính năng Ghép Trận Online!');return false}
 const token=localStorage.getItem('kybien_jwt_token');
 if(!token||typeof io==='undefined'){alert('Không thể khởi tạo kết nối máy chủ!');return false}
-if(!socket){socket=io(SERVER_API_ENDPOINT,{auth:{token}});
+if(!socket){socket=io(SERVER_API_ENDPOINT,{auth:{token}});bindRoomChat(socket);
 // 'connect' cũng bắn ở lần kết nối đầu tiên nên chỉ báo "đã kết nối lại" khi
 // trước đó từng rớt mạng trong phiên này; 'reconnect' không báo nữa vì
 // socket.io bắn cả 'connect' lẫn 'reconnect' khi nối lại (báo trùng).
@@ -1658,10 +1733,12 @@ socket.on('room_created',d=>{const vn=VARS[d.variant]||'Cờ Tướng';$('st').i
 socket.on('public_rooms_list',rooms=>{const l=$('public-rooms-list');if(!l)return;l.innerHTML='';
 if(!rooms||!rooms.length){l.innerHTML='<div style="font-size:.72rem;color:var(--mu);text-align:center;padding:6px">Chưa có phòng công khai nào...</div>';return}
 rooms.forEach(r=>{const d=document.createElement('div');d.style.cssText='display:flex;justify-content:space-between;align-items:center;background:#1a110a;border:1px solid var(--bd);padding:6px 8px;border-radius:6px;cursor:pointer';
-d.innerHTML='<div><b style="color:var(--ac);font-size:.78rem">'+esc(r.roomCode)+'</b> <span style="font-size:.68rem;color:#2ecc71">['+(VARS[r.variant]||'Cờ Tướng')+']</span> <span style="font-size:.68rem;color:var(--mu)">'+esc(r.hostName)+'</span></div><span style="font-size:.68rem;color:#2ecc71">Vào đấu</span>';
-d.addEventListener('click',()=>joinRoomByCode(r.roomCode));l.appendChild(d)})});
+const playing=r.status==='PLAYING';
+d.innerHTML='<div><b style="color:var(--ac);font-size:.78rem">'+esc(r.roomCode)+'</b> <span style="font-size:.68rem;color:#2ecc71">['+(VARS[r.variant]||'Cờ Tướng')+']</span> <span style="font-size:.68rem;color:var(--mu)">'+esc(r.hostName)+'</span></div><span style="font-size:.68rem;color:#2ecc71">'+(playing?'👁 Xem ván':'Vào đấu')+'</span>';
+d.addEventListener('click',()=>playing?spectateRoom(r.roomId):joinRoomByCode(r.roomCode));l.appendChild(d)})});
 socket.on('match_found',d=>{
 online.on=true;online.room=d.roomId;searching=false;
+roomChat.socket=null;showRoomChat(d.roomId,true);socket.emit('spectate_room',{roomId:d.roomId});
 if(d.isTestMode){
   matchTestModeUsed=true;
   if($('chk_test_mode'))$('chk_test_mode').checked=true;
@@ -1708,7 +1785,7 @@ else{online.on=false;newGame()}}
 
 /* ---------- KHỞI ĐỘNG KHI TẢI TRANG ---------- */
 Object.assign(window,{onVariantChange,onModeChange,onTestModeChange,newGame,switchTab,selCard,skipAction,undoAction,hintAction,flipBoardAction,resignAction,VoiceTaunt,draw,ui,closeMatchModal,closeGameOverModal,
-arenaLogin,arenaRegister,arenaLogout,createRoom,joinRoomByCode,refreshPublicRooms,handleGameAction,submitGreatMatchFromModal,
+arenaLogin,arenaRegister,arenaLogout,createRoom,joinRoomByCode,refreshPublicRooms,handleGameAction,submitGreatMatchFromModal,sendRoomChat,spectateRoom,
 showGuestRegisterModal,submitGuestRegAndPost,cancelGuestPost,
 showOnlineNotCreatedModal,closeOnlineNotCreatedModal,actionCreateOnlineRoomFromModal,actionSwitchToAiFromModal});
 window.__kb={get s(){return{turn,over,B,P,K,VM,ms,mode,pend,armed,hands,merit,used,bag,plies,ai,VAR,online,names,flipped,ANIM,eaten,snaps:snaps.length,rec:rec.length}},onClick,selCard,skipAction,undoAction,hintAction,allMoves,facing,inCheck,draw,aiRun,clockTick,finish,flip:()=>{flipped=!flipped;ui()},bars,docs,

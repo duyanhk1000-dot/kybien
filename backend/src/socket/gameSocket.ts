@@ -6,6 +6,7 @@ import { publishMatchToBlogger } from '../services/bloggerService.js';
 import { XiangqiEngine } from '../services/xiangqiEngine.js';
 import { prisma } from '../utils/prisma.js';
 import { onlineTracker } from '../services/onlineTracker.js';
+import { registerChatHandlers } from './chatSocket.js';
 
 // Giới hạn đoán mã phòng: tối đa 5 lần nhập sai mã / phút / socket.
 // Đếm CHỈ khi mã không tồn tại (lỗi 'Mã phòng không tồn tại...'), không đếm
@@ -84,6 +85,9 @@ export function setupGameSocket(io: Server): void {
 
     // Send public waiting rooms list immediately on connection
     socket.emit('public_rooms_list', matchmakingManager.getPublicWaitingRooms());
+
+    // Chat toàn trang + chat trong ván (khán giả chỉ xem)
+    registerChatHandlers(io, socket);
 
     // Tự động khôi phục hoặc đưa người chơi vào đúng phòng đấu đang tham gia (Task 5 Reconnection)
     if (user && user.userId) {

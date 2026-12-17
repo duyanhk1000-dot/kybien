@@ -255,15 +255,19 @@ class MatchmakingManager {
 
   private pendingRoomDeletions: Map<string, NodeJS.Timeout> = new Map();
 
-  public getPublicWaitingRooms(): Array<{ roomCode: string; hostName: string; hostElo: number; variant: string }> {
-    const list: Array<{ roomCode: string; hostName: string; hostElo: number; variant: string }> = [];
+  // Phòng công khai: đang chờ (vào đấu) + đang đấu (khán giả vào xem chat).
+  // roomId chỉ dùng để spectate/chat; vào đấu vẫn phải qua mã phòng.
+  public getPublicWaitingRooms(): Array<{ roomId: string; roomCode: string; hostName: string; hostElo: number; variant: string; status: 'WAITING' | 'PLAYING' }> {
+    const list: Array<{ roomId: string; roomCode: string; hostName: string; hostElo: number; variant: string; status: 'WAITING' | 'PLAYING' }> = [];
     this.activeRooms.forEach((room) => {
-      if (room.status === 'WAITING' && !room.isPrivate) {
+      if ((room.status === 'WAITING' || room.status === 'PLAYING') && !room.isPrivate) {
         list.push({
+          roomId: room.roomId,
           roomCode: room.roomCode,
           hostName: room.playerWhite.username,
           hostElo: room.playerWhite.elo,
           variant: room.variant || 'n',
+          status: room.status,
         });
       }
     });

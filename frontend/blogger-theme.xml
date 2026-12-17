@@ -2028,5 +2028,142 @@
     //]]></script>
   </footer>
 
+  <!-- CHAT TOÀN TRANG: hiện mọi trang NGOẠI TRỪ Sàn Đấu (/p/arena.html chỉ có chat trong ván).
+       Khách xem được, tài khoản đã đăng nhập mới gửi được (máy chủ kiểm tra JWT). -->
+  <script>//<![CDATA[
+  (function(){
+    if (window.location.pathname.indexOf('/p/arena.html') !== -1) return;
+    var SERVER = 'https://kybien-backend.onrender.com';
+
+    var style = document.createElement('style');
+    style.textContent =
+      '#kb-gchat{position:fixed;right:12px;bottom:12px;z-index:9998;width:min(92vw,340px);' +
+      'background:#1a110a;border:1px solid #f1c40f;border-radius:10px;color:#f5e6c8;' +
+      'font:14px/1.45 sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.55);overflow:hidden}' +
+      '#kb-gchat-head{display:flex;justify-content:space-between;align-items:center;cursor:pointer;' +
+      'padding:9px 12px;background:#2a1a0c;color:#f1c40f;font-weight:700}' +
+      '#kb-gchat-badge{background:#c0392b;color:#fff;border-radius:9px;padding:0 7px;font-size:12px;display:none}' +
+      '#kb-gchat-body{display:none}' +
+      '#kb-gchat.open #kb-gchat-body{display:block}' +
+      '#kb-gchat-msgs{height:min(46vh,320px);overflow-y:auto;padding:8px 10px}' +
+      '#kb-gchat-msgs .m{margin:0 0 6px;word-break:break-word}' +
+      '#kb-gchat-msgs .u{color:#f1c40f;font-weight:700}' +
+      '#kb-gchat-msgs .t{color:#a8947d;font-size:11px;margin-left:5px}' +
+      '#kb-gchat-err{color:#ff8a80;font-size:12px;padding:0 10px;min-height:0}' +
+      '#kb-gchat-form{display:flex;gap:6px;padding:8px}' +
+      '#kb-gchat-input{flex:1;min-width:0;background:#0f0a06;border:1px solid #4a331f;color:#fff;' +
+      'border-radius:6px;padding:8px;font-size:14px}' +
+      '#kb-gchat-send{background:#f1c40f;color:#1a110a;border:none;border-radius:6px;' +
+      'padding:8px 13px;font-weight:700;cursor:pointer}' +
+      '#kb-gchat-input:disabled,#kb-gchat-send:disabled{opacity:.55;cursor:not-allowed}';
+    document.head.appendChild(style);
+
+    var box = document.createElement('div');
+    box.id = 'kb-gchat';
+    box.innerHTML =
+      '<div id="kb-gchat-head"><span>💬 Luận Kiếm Đường (Chat)</span>' +
+      '<span id="kb-gchat-badge">0</span><span id="kb-gchat-arrow">▲</span></div>' +
+      '<div id="kb-gchat-body"><div id="kb-gchat-msgs"></div>' +
+      '<div id="kb-gchat-err"></div>' +
+      '<div id="kb-gchat-form">' +
+      '<input id="kb-gchat-input" type="text" maxlength="300" placeholder="Nhập tin nhắn..."/>' +
+      '<button id="kb-gchat-send" type="button">Gửi</button></div></div>';
+    document.body.appendChild(box);
+
+    var msgsEl = document.getElementById('kb-gchat-msgs');
+    var inputEl = document.getElementById('kb-gchat-input');
+    var sendEl = document.getElementById('kb-gchat-send');
+    var errEl = document.getElementById('kb-gchat-err');
+    var badgeEl = document.getElementById('kb-gchat-badge');
+    var unread = 0;
+    var seenIds = {};
+
+    document.getElementById('kb-gchat-head').addEventListener('click', function(){
+      box.classList.toggle('open');
+      document.getElementById('kb-gchat-arrow').textContent =
+        box.classList.contains('open') ? '▼' : '▲';
+      if (box.classList.contains('open')) {
+        unread = 0; badgeEl.style.display = 'none';
+        msgsEl.scrollTop = msgsEl.scrollHeight;
+      }
+    });
+
+    function addMsg(m){
+      if (!m || seenIds[m.id]) return;
+      seenIds[m.id] = 1;
+      var p = document.createElement('p'); p.className = 'm';
+      var u = document.createElement('span'); u.className = 'u';
+      u.textContent = m.username || 'Kỳ thủ';
+      var t = document.createElement('span'); t.className = 't';
+      t.textContent = m.ts ? new Date(m.ts).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'}) : '';
+      p.appendChild(u); p.appendChild(t);
+      p.appendChild(document.createElement('br'));
+      p.appendChild(document.createTextNode(m.text || ''));
+      msgsEl.appendChild(p);
+      while (msgsEl.children.length > 100) msgsEl.removeChild(msgsEl.firstChild);
+      if (box.classList.contains('open')) {
+        msgsEl.scrollTop = msgsEl.scrollHeight;
+      } else {
+        unread += 1;
+        badgeEl.textContent = unread > 99 ? '99+' : String(unread);
+        badgeEl.style.display = 'inline-block';
+      }
+    }
+
+    function token(){ try { return localStorage.getItem('kybien_jwt_token') || ''; } catch(e){ return ''; } }
+    var identifiedWith = '';
+    function refreshAuth(socket){
+      var tk = token();
+      var loggedIn = !!tk;
+      inputEl.disabled = !loggedIn;
+      sendEl.disabled = !loggedIn;
+      inputEl.placeholder = loggedIn ? 'Nhập tin nhắn...' : 'Đăng nhập để chat';
+      if (socket && tk && identifiedWith !== tk) {
+        identifiedWith = tk;
+        socket.emit('auth_identify', tk);
+      }
+    }
+
+    var socket = null;
+    function bind(s){
+      socket = s;
+      s.on('global_chat_history', function(list){
+        msgsEl.innerHTML = ''; seenIds = {};
+        (list || []).forEach(addMsg);
+        unread = 0; badgeEl.style.display = 'none';
+      });
+      s.on('global_chat_message', addMsg);
+      s.on('global_chat_error', function(e){
+        errEl.textContent = (e && e.message) || 'Không gửi được tin nhắn.';
+        setTimeout(function(){ errEl.textContent = ''; }, 4000);
+      });
+      refreshAuth(s);
+      setInterval(function(){ refreshAuth(s); }, 1500);
+    }
+
+    function send(){
+      var text = inputEl.value.trim();
+      if (!text || !socket) return;
+      socket.emit('global_chat_send', { text: text });
+      inputEl.value = '';
+    }
+    sendEl.addEventListener('click', send);
+    inputEl.addEventListener('keydown', function(e){ if (e.key === 'Enter') send(); });
+
+    // Dùng chung socket toàn cục của kybien-client.js nếu đã có; chờ tối đa ~6 giây
+    // rồi mới tự mở kết nối riêng (tránh 2 kết nối trùng trên cùng trang).
+    var tries = 0;
+    (function waitSocket(){
+      if (window._kybienGlobalSocket) { bind(window._kybienGlobalSocket); return; }
+      if (++tries < 24) { setTimeout(waitSocket, 250); return; }
+      if (typeof io !== 'undefined') {
+        window._kybienGlobalSocket = io(SERVER, { auth: { token: token() } });
+        bind(window._kybienGlobalSocket);
+      }
+    })();
+    refreshAuth(null);
+  })();
+  //]]></script>
+
 </body>
 </html>
