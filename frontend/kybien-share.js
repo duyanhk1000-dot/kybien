@@ -421,7 +421,17 @@ window.kbSharePuzzle = function () {
       (c.status === 'accepted' || c.status === 'room_created'
         ? '<br>Điểm danh: ' + esc(c.challengerName) + ' ' + (c.challengerReady ? '✅' : '⏳') +
           ' · ' + esc(c.opponentName || '') + ' ' + (c.opponentReady ? '✅' : '⏳') : '') +
-      (c.roomCode ? '<br>Mã phòng: <b>' + esc(c.roomCode) + '</b>' : '') +
+      (c.roomCode
+        ? '<div style="margin-top:12px;padding:14px;border:2px solid #2e9e5b;border-radius:10px;background:#12351f;text-align:center">' +
+          '<div style="font-size:20px;font-weight:bold;color:#8dffb0">🏟️ Phòng đã tạo: ' + esc(c.roomCode) + '</div>' +
+          (opp
+            ? '<button id="kb-ch-joinroom" style="width:100%;margin-top:10px;padding:14px;border:none;border-radius:9px;background:#2e9e5b;color:#fff;font-weight:bold;font-size:17px;cursor:pointer">Vào phòng ngay</button>' +
+              '<div style="font-size:12px;opacity:.85;margin-top:6px">Hệ thống đang tự đưa bạn vào phòng; nếu chưa vào được, bấm nút trên.</div>'
+            : mine
+              ? '<div style="font-size:14px;margin-top:6px">Đang chờ đối thủ vào phòng ' + esc(c.roomCode) + '…</div>'
+              : '') +
+          '</div>'
+        : '') +
       (c.status === 'forfeit' ? '<br>Người thắng danh nghĩa: ' + esc(c.winnerId === c.challengerId ? c.challengerName : c.opponentName) + ' (chưa tính Elo/cược)' : '') +
       '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">';
     if (c.status === 'open' && !mine) html += '<button id="kb-ch-accept" style="flex:1;padding:11px;border:none;border-radius:9px;background:#2e9e5b;color:#fff;font-weight:bold;cursor:pointer">Nhận thách</button>';
@@ -451,6 +461,8 @@ window.kbSharePuzzle = function () {
       api('/' + c.id + '/start-now', 'POST').then(function (d) { detail = d; renderDetail(); maybeStart(); })
         .catch(function (e) { msg(e.message); renderDetail(); });
     };
+    var jr = document.getElementById('kb-ch-joinroom');
+    if (jr) jr.onclick = function () { joinChallengeRoom(c); };
     var bk = document.getElementById('kb-ch-back');
     if (bk) bk.onclick = function () { showView(false); loadMine(); };
     var cp = document.getElementById('kb-ch-copy');
@@ -460,6 +472,18 @@ window.kbSharePuzzle = function () {
     var el = document.getElementById('kb-ch-count');
     if (el && detail) el.textContent = countdown(detail.scheduledAt);
     maybeStart();
+  }
+  function isOnlineOn() {
+    try { return !!((window.online && window.online.on) || (typeof online !== 'undefined' && online && online.on)); }
+    catch (e) { return false; }
+  }
+  function joinChallengeRoom(c) {
+    try {
+      var vs = document.getElementById('mode_variant'); if (vs) vs.value = c.variant;
+      var md = document.getElementById('mode');
+      if (md && md.value !== '2p_online') { md.value = '2p_online'; if (typeof onModeChange === 'function') onModeChange(); }
+      if (typeof joinRoomByCode === 'function') joinRoomByCode(c.roomCode);
+    } catch (e) {}
   }
   // Tới giờ: người thách tạo phòng riêng rồi lưu mã; đối thủ thấy mã thì tự vào.
   function maybeStart() {
@@ -487,15 +511,22 @@ window.kbSharePuzzle = function () {
         } else if (tries > 30) clearInterval(iv);
       }, 1000);
     }
-    if (me === c.opponentId && c.status === 'room_created' && c.roomCode && !acted['join' + c.id]) {
+    if (me === c.opponentId && c.roomCode && !acted['join' + c.id] && !isOnlineOn()) {
       acted['join' + c.id] = true;
-      try {
-        var vs2 = document.getElementById('mode_variant'); if (vs2) vs2.value = c.variant;
-        var md2 = document.getElementById('mode');
-        if (md2 && md2.value !== '2p_online') { md2.value = '2p_online'; if (typeof onModeChange === 'function') onModeChange(); }
-        if (typeof joinRoomByCode === 'function') joinRoomByCode(c.roomCode);
-        modal.style.display = 'none';
-      } catch (e) {}
+      var attempt = 0;
+      var tryJoin = function () {
+        if (isOnlineOn()) { modal.style.display = 'none'; return; }
+        attempt++;
+        joinChallengeRoom(c);
+        if (attempt < 5) setTimeout(tryJoin, 8000);
+        // Sau 5 lần vẫn chưa vào: giữ modal + banner mã phòng + nút Vào phòng ngay để bấm tay.
+      };
+      tryJoin();
+      // Đóng modal ngay khi vào được phòng, không chờ hết các lần thử.
+      var watch = setInterval(function () {
+        if (isOnlineOn()) { modal.style.display = 'none'; clearInterval(watch); }
+      }, 1000);
+      setTimeout(function () { clearInterval(watch); }, 60000);
     }
   }
 })();
