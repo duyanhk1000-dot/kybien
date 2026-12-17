@@ -168,9 +168,13 @@ window.kbSharePuzzle = function () {
     reply: ['Ừ đúng rồi', 'Haha chuẩn', 'Để xem vòng này thế nào', 'Tui cũng đang nghĩ vậy', 'Cẩn thận đội tui nha', 'Chơi đẹp nhé mọi người', 'Nghe hợp lý đấy']
   };
   function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
+  var FALLBACK_BOTS = ['Bạch Y Thư Sinh', 'Lôi Thần Trấn', 'Hàn Băng Quyết', 'Bảo Bảo 2k', 'Bất Bại Kỳ Vương', 'Hùng Bá Thiên Hạ', 'Trực Chỉ Kinh Kỳ', 'Quốc Bảo 98', 'Long Vương 9x', 'Tiểu Long Nữ'];
   function bots() {
-    try { return (typeof G !== 'undefined' && G && G.players ? G.players : []).filter(function (p) { return (p.isBot || p.human === false) && p.alive !== false; }); }
-    catch (e) { return []; }
+    try {
+      var list = (typeof G !== 'undefined' && G && G.players ? G.players : []).filter(function (p) { return (p.isBot || p.human === false) && p.alive !== false; });
+      if (list.length) return list;
+    } catch (e) {}
+    return FALLBACK_BOTS.map(function (n) { return { name: n }; });
   }
   function myName() {
     try { return localStorage.getItem('kybien_username') || 'Bạn'; } catch (e) { return 'Bạn'; }
@@ -246,8 +250,11 @@ window.kbSharePuzzle = function () {
     var lastRound = 0, greeted = false, lastHp = null;
     setInterval(function () {
       try {
-        if (typeof G === 'undefined' || !G || !G.players) return;
         if (isPvp()) return;
+        if (typeof G === 'undefined' || !G || !G.players) {
+          if (!greeted) { greeted = true; setTimeout(function () { botSay('start'); }, 3000); }
+          return;
+        }
         if (!greeted && G.round >= 1) { greeted = true; setTimeout(function () { botSay('start'); }, 2500); }
         if (G.round !== lastRound) {
           var first = lastRound === 0; lastRound = G.round;
