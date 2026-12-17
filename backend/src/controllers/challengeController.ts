@@ -190,6 +190,34 @@ export class ChallengeController {
     }
   }
 
+  // Đấu ngay: cả hai đã điểm danh thì kéo giờ đấu về hiện tại, luồng tới-giờ tự tạo phòng.
+  static async startNow(req: AuthenticatedRequest, res: Response) {
+    try {
+      const userId = req.user?.userId;
+      if (!userId) return res.status(401).json({ error: 'Cần đăng nhập.' });
+      await ensureTable();
+      const row = await load(Number(req.params.id));
+      if (!row) return res.status(404).json({ error: 'Không tìm thấy thách đấu.' });
+      if (row.challenger_id !== userId && row.opponent_id !== userId) {
+        return res.status(403).json({ error: 'Bạn không thuộc thách đấu này.' });
+      }
+      if (row.status !== 'accepted') {
+        return res.status(400).json({ error: 'Thách đấu chưa ở trạng thái đấu ngay được.' });
+      }
+      if (!row.challenger_ready_at || !row.opponent_ready_at) {
+        return res.status(400).json({ error: 'Cả hai cùng bấm Sẵn sàng rồi mới đấu ngay được.' });
+      }
+      await prisma.$executeRawUnsafe(
+        `UPDATE scheduled_challenges SET scheduled_at=now(), updated_at=now()
+         WHERE id=$1::int AND status='accepted'
+           AND challenger_ready_at IS NOT NULL AND opponent_ready_at IS NOT NULL`, row.id);
+      return res.json(shape((await load(row.id))!));
+    } catch (e) {
+      console.error('[Challenge] startNow error', e);
+      return res.status(500).json({ error: 'Không bắt đầu đấu ngay được.' });
+    }
+  }
+
   static async room(req: AuthenticatedRequest, res: Response) {
     try {
       const userId = req.user?.userId;
