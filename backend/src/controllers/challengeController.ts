@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { prisma } from '../utils/prisma.js';
 import { AuthenticatedRequest } from '../middlewares/authMiddleware.js';
+import { matchmakingManager } from '../services/matchmakingService.js';
 
 // Thách đấu hẹn giờ v1 (2026-12-17): bảng tự tạo lần đầu chạy như user_streaks.
 // Cược Danh Vọng CHỈ ghi nhận/hiển thị, KHÔNG trừ/cộng điểm hay Elo ở bản này.
@@ -58,6 +59,19 @@ function shape(r: ChallengeRow) {
 
 // Chuyển trạng thái lười khi đọc: quá giờ + 5 phút mà chưa có phòng.
 async function refresh(r: ChallengeRow): Promise<ChallengeRow> {
+  // Tự hồi phòng chết: phòng đấu chỉ nằm trong RAM máy chủ, khởi động lại
+  // (mỗi lần cập nhật Render) hoặc chủ phòng rớt quá 20s là phòng mất, nhưng
+  // DB vẫn giữ room_code cũ -> đối thủ bấm vào mã chết mãi không được.
+  // Mã không còn sống thì trả thách đấu về 'accepted' + xóa mã, phía người
+  // thách đang mở trang sẽ tự tạo phòng mới và lưu mã mới. Ván đã vào đấu
+  // thật thì trạng thái đã chuyển 'playing' lúc đối thủ vào phòng (gameSocket)
+  // nên không bị hồi nhầm sau khi ván kết thúc và phòng bị xóa.
+  if (r.status === 'room_created' && r.room_code && !matchmakingManager.hasRoomCode(r.room_code)) {
+    await prisma.$executeRawUnsafe(
+      `UPDATE scheduled_challenges SET status='accepted', room_code=NULL, updated_at=now()
+       WHERE id=$1 AND status='room_created' AND room_code=$2`, r.id, r.room_code);
+    r.status = 'accepted'; r.room_code = null;
+  }
   const deadline = new Date(r.scheduled_at).getTime() + 5 * 60 * 1000;
   if (Date.now() <= deadline) return r;
   if (r.status === 'open') {
