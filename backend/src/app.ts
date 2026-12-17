@@ -22,6 +22,7 @@ import xianxiaDungeonRoutes from './routes/xianxia/xianxiaDungeonRoutes.js';
 import xianxiaWorldBossRoutes from './routes/xianxia/xianxiaWorldBossRoutes.js';
 import coHuyenSuRoutes from './routes/coHuyenSuRoutes.js';
 import puzzleRoutes from './routes/puzzleRoutes.js';
+import streakRoutes from './routes/streakRoutes.js';
 import { xianxiaChatService } from './services/xianxia/xianxiaChatService.js';
 import { onlineTracker } from './services/onlineTracker.js';
 import { prisma } from './utils/prisma.js';
@@ -170,6 +171,7 @@ app.use('/api/xianxia/dungeons', xianxiaDungeonRoutes);
 app.use('/api/xianxia/world-boss', xianxiaWorldBossRoutes);
 app.use('/api/chs', coHuyenSuRoutes);
 app.use('/api/puzzles', puzzleRoutes);
+app.use('/api/streak', streakRoutes);
 
 // Global Error Handler
 app.use((err: any, req: Request, res: Response, next: any) => {
