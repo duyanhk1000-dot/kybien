@@ -301,6 +301,14 @@ export function setupGameSocket(io: Server): void {
 
         const room = result.room;
         const playerBlack = result.room.playerBlack;
+
+        // Nếu phòng này thuộc một thách đấu hẹn giờ: đánh dấu 'playing' để
+        // cơ chế tự hồi phòng chết (challengeController.refresh) không trả
+        // thách đấu về 'accepted' sau khi ván xong và phòng bị xóa khỏi RAM.
+        prisma.$executeRawUnsafe(
+          `UPDATE scheduled_challenges SET status='playing', updated_at=now()
+           WHERE room_code=$1 AND status='room_created'`, room.roomCode
+        ).catch(() => { /* bảng thách đấu chưa tạo thì bỏ qua */ });
         const socketWhite = io.sockets.sockets.get(room.playerWhite.socketId);
         const socketBlack = io.sockets.sockets.get(playerBlack.socketId);
 
@@ -316,8 +324,8 @@ export function setupGameSocket(io: Server): void {
           turn: room.turn,
           movesHistory: room.moves,
           isTestMode: !!room.isTestMode,
-          playerWhite: room.playerWhite,
-          playerBlack,
+          playerWhite: { ...room.playerWhite, exp: Number(room.playerWhite.exp || 0) },
+          playerBlack: { ...playerBlack, exp: Number(playerBlack.exp || 0) },
         });
 
         broadcastPublicRooms();
