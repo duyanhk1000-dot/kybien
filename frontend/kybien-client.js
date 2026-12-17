@@ -669,7 +669,7 @@
             </div>
             <div class="user-info" style="flex: 1; min-width: 150px;">
               <div style="font-weight: bold; font-size: 0.88rem; color: #f1c40f; display: flex; justify-content: space-between; align-items: center;">
-                <span>${safeUsername} <span style="font-size: 0.8em; color: #e67e22;">(Lv.${level})</span></span>
+                <span>${safeUsername} <span style="font-size: 0.8em; color: #e67e22;">(Lv.${level})</span> <span id="kybien-streak-badge" title="Chuỗi ngày chơi" style="font-size:0.85em;color:#ffb347;font-weight:bold"></span></span>
                 <a href="#" onclick="window.KybienAuth.logout(); return false;" style="color: #ff6b6b; font-size: 0.72rem; text-decoration: underline; margin-left: 6px;">Thoát</a>
               </div>
               <div style="font-size: 0.76rem; color: #e5b36a; font-weight: 600; margin-top: 1px;">${fullTitle}</div>
@@ -687,6 +687,16 @@
           </div>
         `;
       }
+
+      // Huy hiệu lửa chuỗi ngày (2026-12-17)
+      try {
+        const tk = localStorage.getItem('kybien_jwt_token');
+        if (tk) fetch('https://kybien-backend.onrender.com/api/streak', { headers: { Authorization: 'Bearer ' + tk } })
+          .then(r => r.json()).then(d => {
+            const b = document.getElementById('kybien-streak-badge');
+            if (b && d && typeof d.streak === 'number') b.textContent = '🔥 ' + d.streak + ' ngày' + (d.playedToday ? '' : ' · chơi hôm nay để giữ lửa');
+          }).catch(() => {});
+      } catch (e) {}
 
       // 2. Main Profile Card Section (Có Thanh EXP số thực + Danh hiệu dạng [Danh hiệu ELO] Danh hiệu Lv.)
       const profileElem = document.getElementById('kybien-user-profile-section');
