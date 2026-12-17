@@ -120,7 +120,7 @@ class MatchmakingManager {
           username: redPlayer.username,
           elo: redPlayer.elo,
           level: redPlayer.level,
-          exp: 0n,
+          exp: 0 as any,
         },
         playerBlack: {
           socketId: blackPlayer.socketId,
@@ -128,7 +128,7 @@ class MatchmakingManager {
           username: blackPlayer.username,
           elo: blackPlayer.elo,
           level: blackPlayer.level,
-          exp: 0n,
+          exp: 0 as any,
         },
         fen: engine.getFen(),
         moves: [],
@@ -191,7 +191,7 @@ class MatchmakingManager {
         username: player.username,
         elo: player.elo,
         level: player.level,
-        exp: 0n,
+        exp: 0 as any,
       },
       fen: this.INITIAL_XIANGQI_FEN,
       moves: [],
@@ -244,7 +244,7 @@ class MatchmakingManager {
       username: player.username,
       elo: player.elo,
       level: player.level,
-      exp: 0n,
+      exp: 0 as any,
     };
     room.status = 'PLAYING';
     room.engine = new XiangqiEngine(this.INITIAL_XIANGQI_FEN, room.variant, room.initialPieces);
