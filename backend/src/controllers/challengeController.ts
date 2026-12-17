@@ -183,6 +183,11 @@ export class ChallengeController {
       // Điểm danh mở từ 5 phút trước giờ đấu (sớm hơn vẫn ghi nhận cho tiện).
       await prisma.$executeRawUnsafe(
         `UPDATE scheduled_challenges SET ${col}=now(), updated_at=now() WHERE id=$1`, row.id);
+      // Cả hai đã sẵn sàng -> đấu ngay lập tức, không chờ giờ hẹn/nút bấm thêm.
+      await prisma.$executeRawUnsafe(
+        `UPDATE scheduled_challenges SET scheduled_at=now(), updated_at=now()
+         WHERE id=$1::int AND status='accepted'
+           AND challenger_ready_at IS NOT NULL AND opponent_ready_at IS NOT NULL`, row.id);
       return res.json(shape((await load(row.id))!));
     } catch (e) {
       console.error('[Challenge] ready error', e);
