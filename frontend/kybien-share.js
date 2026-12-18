@@ -624,3 +624,40 @@ window.kbSharePuzzle = function () {
     }
   }, 1000);
 })();
+
+// Bong bóng cảnh báo thách đấu: đối thủ đã vào phòng / cả hai sẵn sàng thì
+// hiện bong bóng nhấp nháy, bấm vào là tới bàn, khỏi mở lại link thách đấu.
+(function () {
+  var API = 'https://kybien-backend.onrender.com/api/challenges';
+  function tok() { try { return localStorage.getItem('kybien_jwt_token') || ''; } catch (e) { return ''; } }
+  var bubble = null;
+  function show(c) {
+    if (!bubble) {
+      bubble = document.createElement('button');
+      bubble.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:99999;background:#b3281d;color:#fff;border:2px solid #ffd36a;border-radius:999px;padding:12px 20px;font-weight:bold;font-size:15px;box-shadow:0 4px 18px rgba(0,0,0,.5);cursor:pointer;animation:kbPulse 1s infinite alternate';
+      var st = document.createElement('style');
+      st.textContent = '@keyframes kbPulse{from{scale:1}to{scale:1.07}}';
+      document.head.appendChild(st);
+      document.body.appendChild(bubble);
+    }
+    bubble.textContent = '⚔️ Đối thủ đã vào phòng — Bấm để vào bàn!';
+    bubble.onclick = function () { location.href = '/p/arena.html?challenge=' + c.id; };
+    bubble.style.display = 'block';
+  }
+  function poll() {
+    if (!tok()) return;
+    fetch(API + '/mine', { headers: { Authorization: 'Bearer ' + tok() } })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var now = Date.now();
+        var c = (d.challenges || []).filter(function (x) {
+          var at = new Date(x.scheduledAt).getTime();
+          return at > now - 15 * 60 * 1000 &&
+            (x.status === 'room_created' || (x.status === 'accepted' && x.challengerReady && x.opponentReady));
+        })[0];
+        if (c && !/challenge=\d+/.test(location.search)) show(c);
+        else if (bubble) bubble.style.display = 'none';
+      }).catch(function () {});
+  }
+  setInterval(poll, 15000); poll();
+})();
