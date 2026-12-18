@@ -482,8 +482,15 @@ window.kbSharePuzzle = function () {
     api('/mine').then(function (d) {
       var now = Date.now();
       var c = (d.challenges || []).filter(function (x) {
+        var at = new Date(x.scheduledAt).getTime();
+        // Chỉ tự bắt đầu thách còn "tươi": giờ đấu trong 15 phút qua (cả hai
+        // sẵn sàng thì máy chủ kéo giờ đấu về lúc điểm danh) hoặc sắp tới mà
+        // cả hai đã sẵn sàng. Thách cũ bỏ dở (cả hai từng sẵn sàng nhưng
+        // không đấu) phải không tự tạo phòng lại mỗi lần mở trang Sàn Đấu.
+        // Mở link thách cũ bằng tay vẫn xem/đấu được qua cửa sổ chi tiết.
         return (x.status === 'accepted' || x.status === 'room_created') &&
-          (new Date(x.scheduledAt).getTime() <= now || (x.challengerReady && x.opponentReady));
+          at > now - 15 * 60 * 1000 &&
+          (at <= now || (x.challengerReady && x.opponentReady));
       })[0];
       if (!c) return;
       if (modal.style.display !== 'none' && detail && detail.id !== c.id) return;
@@ -497,11 +504,16 @@ window.kbSharePuzzle = function () {
   }
   function isOnlineOn() {
     try {
-      if ((window.online && window.online.on) || (typeof online !== 'undefined' && online && online.on)) return true;
+      // Biến `online` nằm trong IIFE của trang Sàn Đấu, KHÔNG phải biến toàn
+      // cục; trang chỉ lộ ra ngoài qua window.__kb.s.online. Trước đây hàm
+      // này dò window.online / biến online nên luôn false, dự phòng DOM lại
+      // bị chính bong bóng Luận Chiến vô hiệu (card chat bị chuyển vào panel
+      // đang ẩn nên offsetParent luôn null) -> cửa sổ thách đấu không tự
+      // đóng, bong bóng chat không hiện, và poll thách đấu vẫn chạy giữa ván
+      // gây tạo phòng lặp + thông báo lỗi liên tục.
+      if (window.__kb && window.__kb.s && window.__kb.s.online && window.__kb.s.online.on) return true;
+      if (window.online && window.online.on) return true;
     } catch (e) {}
-    // Dự phòng: nhận diện đang trong ván qua DOM (biến online có thể không lộ ra ngoài)
-    var card = document.getElementById('room-chat-card');
-    if (card && card.style.display !== 'none' && card.offsetParent !== null) return true;
     var t = document.body ? document.body.innerText : '';
     return /Bạn cầm quân (ĐỎ|ĐEN)/.test(t) && /Kết nối trận thành công|khôi phục phòng đấu/.test(t);
   }
@@ -516,6 +528,10 @@ window.kbSharePuzzle = function () {
   // Tới giờ: người thách tạo phòng riêng rồi lưu mã; đối thủ thấy mã thì tự vào.
   function maybeStart() {
     if (!detail || !token()) return;
+    // Đang trong một ván online thì tuyệt đối không tạo/vào phòng thách đấu
+    // nữa (trước đây thiếu chốt này nên giữa ván vẫn tạo phòng lặp, máy chủ
+    // trả lỗi "đang ở trong một trận đấu chưa kết thúc" liên tục).
+    if (isOnlineOn()) { modal.style.display = 'none'; return; }
     var c = detail, me = myId();
     if (Date.now() < new Date(c.scheduledAt).getTime()) return;
     // Tạo phòng: thử lại sau 20s nếu vẫn 'accepted' (lần trước rớt kết nối /
@@ -570,7 +586,9 @@ window.kbSharePuzzle = function () {
   var bubble, panel, open = false;
   function onlineOn() {
     try {
-      if ((window.online && window.online.on) || (typeof online !== 'undefined' && online && online.on)) return true;
+      // Xem ghi chú ở isOnlineOn: trạng thái ván online lộ qua window.__kb.
+      if (window.__kb && window.__kb.s && window.__kb.s.online && window.__kb.s.online.on) return true;
+      if (window.online && window.online.on) return true;
     } catch (e) {}
     var t = document.body ? document.body.innerText : '';
     return /Bạn cầm quân (ĐỎ|ĐEN)/.test(t) && /Kết nối trận thành công|khôi phục phòng đấu/.test(t);
