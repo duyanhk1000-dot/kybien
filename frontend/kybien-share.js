@@ -630,8 +630,26 @@ window.kbSharePuzzle = function () {
 (function () {
   var API = 'https://kybien-backend.onrender.com/api/challenges';
   function tok() { try { return localStorage.getItem('kybien_jwt_token') || ''; } catch (e) { return ''; } }
+  function myId() {
+    try {
+      var u = JSON.parse(localStorage.getItem('kybien_user') || '{}');
+      return u.id || u.userId || null;
+    } catch (e) { return null; }
+  }
+  function alertFor(x, me, now) {
+    if (!x || !me) return null;
+    var at = new Date(x.scheduledAt).getTime();
+    if (!(at > now - 60 * 60 * 1000)) return null;
+    if (me === x.opponentId && x.status === 'room_created' && x.roomCode)
+      return '⚔️ Đối thủ đã vào phòng — Bấm để vào bàn!';
+    if (me === x.challengerId && x.status === 'playing')
+      return '⚔️ Đối thủ đã vào phòng — Bấm để vào bàn!';
+    if (x.status === 'accepted' && x.challengerReady && x.opponentReady && at <= now)
+      return '⚔️ Cả hai đã sẵn sàng — Bấm để vào bàn!';
+    return null;
+  }
   var bubble = null;
-  function show(c) {
+  function show(c, text) {
     if (!bubble) {
       bubble = document.createElement('button');
       bubble.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:99999;background:#b3281d;color:#fff;border:2px solid #ffd36a;border-radius:999px;padding:12px 20px;font-weight:bold;font-size:15px;box-shadow:0 4px 18px rgba(0,0,0,.5);cursor:pointer;animation:kbPulse 1s infinite alternate';
@@ -640,7 +658,7 @@ window.kbSharePuzzle = function () {
       document.head.appendChild(st);
       document.body.appendChild(bubble);
     }
-    bubble.textContent = '⚔️ Đối thủ đã vào phòng — Bấm để vào bàn!';
+    bubble.textContent = text;
     bubble.onclick = function () { location.href = '/p/arena.html?challenge=' + c.id; };
     bubble.style.display = 'block';
   }
@@ -649,13 +667,11 @@ window.kbSharePuzzle = function () {
     fetch(API + '/mine', { headers: { Authorization: 'Bearer ' + tok() } })
       .then(function (r) { return r.json(); })
       .then(function (d) {
-        var now = Date.now();
-        var c = (d.challenges || []).filter(function (x) {
-          var at = new Date(x.scheduledAt).getTime();
-          return at > now - 15 * 60 * 1000 &&
-            (x.status === 'room_created' || (x.status === 'accepted' && x.challengerReady && x.opponentReady));
-        })[0];
-        if (c && !/challenge=\d+/.test(location.search)) show(c);
+        var now = Date.now(), me = myId(), found = null, text = null;
+        (d.challenges || []).forEach(function (x) {
+          if (!found) { var t = alertFor(x, me, now); if (t) { found = x; text = t; } }
+        });
+        if (found && !/challenge=\d+/.test(location.search)) show(found, text);
         else if (bubble) bubble.style.display = 'none';
       }).catch(function () {});
   }
