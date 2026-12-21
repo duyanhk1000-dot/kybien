@@ -1385,7 +1385,7 @@
           socket.on('disconnect', () => { lobbyWasDown = true; showNetBanner('⚠️ Mất kết nối máy chủ — đang thử kết nối lại...', true); });
           socket.on('connect_error', () => { lobbyWasDown = true; showNetBanner('⚠️ Không kết nối được máy chủ — đang thử lại...', true); });
           socket.on('public_rooms_list', (rooms) => renderRooms(rooms));
-          socket.on('match_found', () => {
+          socket.on('match_found', (data) => { if (!data || data.isReconnect) return; const roomKey = data.roomId || data.roomCode || ''; try { const notifiedRooms = JSON.parse(sessionStorage.getItem('kybien_match_notified_rooms') || '[]'); if (roomKey && notifiedRooms.indexOf(roomKey) !== -1) return; if (roomKey) { notifiedRooms.push(roomKey); sessionStorage.setItem('kybien_match_notified_rooms', JSON.stringify(notifiedRooms.slice(-20))); } } catch (e) {}
             if (window.location.pathname.indexOf('/p/arena.html') === -1) {
               alert('⚔️ Đã có kỳ hữu tiếp chiến trên kỳ đài! Đang chuyển vào Sàn Đấu...');
               window.location.href = '/p/arena.html';
