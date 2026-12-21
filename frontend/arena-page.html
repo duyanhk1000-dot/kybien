@@ -1205,7 +1205,7 @@ async function submitPveMatchResult(outcome, diff, movesCount, whyCode, matchId)
     }
   }
 }
-function finish(kind,w,l,why){
+function finish(kind,w,l,why){if(!over&&online.on&&socket&&online.room&&!online.serverEnded&&!online.gameOverSent){online.gameOverSent=true;const winnerId=w==='r'?(online.redId||null):w==='b'?(online.blackId||null):null;socket.emit('game_over',{roomId:online.room,winnerId:winnerId,reason:why||'mate'});}
 if(over)return;over=true;busy=false;ms=null;sel=null;VM=[];pend=null;armed=null;mode=null;setLocked(false);
 window.__lastMatchResult={kind,w,l,why};
 const me=ai?'r':online.on?online.side:null;
@@ -1737,7 +1737,7 @@ const playing=r.status==='PLAYING';
 d.innerHTML='<div><b style="color:var(--ac);font-size:.78rem">'+esc(r.roomCode)+'</b> <span style="font-size:.68rem;color:#2ecc71">['+(VARS[r.variant]||'Cờ Tướng')+']</span> <span style="font-size:.68rem;color:var(--mu)">'+esc(r.hostName)+'</span></div><span style="font-size:.68rem;color:#2ecc71">'+(playing?'👁 Xem ván':'Vào đấu')+'</span>';
 d.addEventListener('click',()=>playing?spectateRoom(r.roomId):joinRoomByCode(r.roomCode));l.appendChild(d)})});
 socket.on('match_found',d=>{
-online.on=true;online.room=d.roomId;searching=false;
+online.on=true;online.room=d.roomId;searching=false;online.redId=(d.playerWhite&&d.playerWhite.userId)||online.redId||null;online.blackId=(d.playerBlack&&d.playerBlack.userId)||online.blackId||null;online.serverEnded=false;online.gameOverSent=false;
 roomChat.socket=null;showRoomChat(d.roomId,true);socket.emit('spectate_room',{roomId:d.roomId});
 if(d.isTestMode){
   matchTestModeUsed=true;
@@ -1763,7 +1763,7 @@ if(!d.isReconnect)showMatchModal(d,VARS[VAR],online.side)});
 socket.on('move_made',d=>{if(!online.on||over)return;const mineNow=d.turn===(online.side==='r'?'RED':'BLACK');if(!mineNow)return;
 const m=d.move||{};let fb=null;if(m.from&&m.to){const f=m.from.split(',').map(Number),t=m.to.split(',').map(Number);fb=[f[0],f[1],t[0],t[1]]}
 replay(m.acts||[],fb)});
-socket.on('game_ended',d=>{
+socket.on('game_ended',d=>{online.serverEnded=true;
 if(!online.on)return;
 const isDraw=d.winnerId===null;
 const winnerSide=d.winnerId?(d.stats?.white?.userId===d.winnerId?'r':'b'):null;
