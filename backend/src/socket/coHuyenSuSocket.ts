@@ -182,7 +182,7 @@ function createPvPRoom(io: Server, realPlayers: QueuedPlayer[], botsNeeded: numb
 function startServerRound(io: Server, room: PvPRoom) {
   const G = room.G;
   room.phase = 'prep';
-  room.timer = room.round === 1 ? 38 : 30;
+  room.timer = room.round === 1 ? 40 : 30;
 
   // Server chạy startRound: cấp vàng, kinh nghiệm, roll shop cho từng người
   startRound(G);

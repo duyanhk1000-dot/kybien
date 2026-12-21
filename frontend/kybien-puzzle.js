@@ -248,6 +248,51 @@
     return localStorage.getItem('kybien_jwt_token') || localStorage.getItem('token') || '';
   }
 
+  // Tiến độ thế đã giải lưu trên máy người chơi (localStorage), tách theo
+  // tài khoản (userId trong JWT) / khách. Trước đây chỉ đánh dấu trong bộ
+  // nhớ trang nên tải lại là mất, quay về thế số 1. Máy chủ cũng ghi theo
+  // tài khoản và trả is_solved; hai nguồn hợp nhất (OR) khi hiển thị.
+  function solvedStorageKey() {
+    let who = 'guest';
+    try {
+      const token = getAuthToken();
+      if (token) {
+        const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+        if (payload && payload.userId != null) who = `u${payload.userId}`;
+      }
+    } catch (e) { /* token hỏng -> coi như khách */ }
+    return `kybien_puzzle_solved_v1:${who}`;
+  }
+
+  function getLocalSolvedIds() {
+    const ids = new Set();
+    try {
+      // Hợp nhất tiến độ khách trên cùng máy để đăng nhập sau vẫn thấy
+      for (const key of [solvedStorageKey(), 'kybien_puzzle_solved_v1:guest']) {
+        const raw = localStorage.getItem(key);
+        const arr = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(arr)) arr.forEach((n) => { if (Number.isFinite(Number(n))) ids.add(Number(n)); });
+      }
+    } catch (e) { /* bỏ qua, trả tập đã đọc được */ }
+    return ids;
+  }
+
+  function markSolvedLocal(puzzleId) {
+    try {
+      const ids = getLocalSolvedIds();
+      ids.add(Number(puzzleId));
+      localStorage.setItem(solvedStorageKey(), JSON.stringify([...ids]));
+    } catch (e) { /* localStorage đầy/bị chặn: bỏ qua, máy chủ vẫn ghi */ }
+  }
+
+  function applyLocalSolved(list) {
+    const ids = getLocalSolvedIds();
+    (list || []).forEach((pz) => {
+      if (ids.has(Number(pz.id))) pz.is_solved = true;
+    });
+    return list;
+  }
+
   async function apiFetch(endpoint, options = {}) {
     const token = getAuthToken();
     const headers = {
@@ -683,8 +728,9 @@
         SoundFX.playVictory();
         updateStatus('🎉 Sát cục đại thắng! Phá giải kỳ trận thành công!');
 
-        // Đánh dấu thế cờ đã phá giải
+        // Đánh dấu thế cờ đã phá giải + lưu bền trên máy (tải lại không mất)
         if (state.currentPuzzle) {
+          markSolvedLocal(state.currentPuzzle.id);
           state.currentPuzzle.is_solved = true;
           const pz = state.puzzles.find((p) => p.id === state.currentPuzzle.id);
           if (pz) pz.is_solved = true;
@@ -765,11 +811,13 @@
 
     try {
       const resp = await apiFetch(`/api/puzzles?tier=${tier}&page=1&limit=50`);
-      state.puzzles = resp.data.puzzles || [];
+      state.puzzles = applyLocalSolved(resp.data.puzzles || []);
       renderPuzzleList();
 
       if (state.puzzles.length > 0) {
-        selectPuzzle(0);
+        // Mở thế chưa giải đầu tiên, không quay lại thế số 1 sau khi tải lại
+        const firstUnsolved = state.puzzles.findIndex((p) => !p.is_solved);
+        selectPuzzle(firstUnsolved >= 0 ? firstUnsolved : 0);
       } else {
         updateStatus('Chưa có thế cờ nào trong ải này.');
       }
@@ -861,18 +909,20 @@
       if (!resp.success || !resp.data) return;
 
       const daily = resp.data;
-      state.dailyPuzzles = daily.puzzles || [];
+      state.dailyPuzzles = applyLocalSolved(daily.puzzles || []);
 
-      // Cập nhật UI ngày và tiến trình
+      // Cập nhật UI ngày và tiến trình (đếm lại từ is_solved đã hợp nhất
+      // máy chủ + lưu trên máy, không tin số 0 cứng từ máy chủ cũ)
       const dateLabel = document.getElementById('daily-date-label');
       if (dateLabel) dateLabel.textContent = daily.date;
 
+      const solvedCount = state.dailyPuzzles.filter((p) => p.is_solved).length;
       const progText = document.getElementById('daily-progress-text');
-      if (progText) progText.textContent = `${daily.progress.solved_count}/${daily.progress.total_count}`;
+      if (progText) progText.textContent = `${solvedCount}/${state.dailyPuzzles.length}`;
 
       const bonusTag = document.getElementById('daily-bonus-tag');
       if (bonusTag) {
-        if (daily.progress.all_solved) {
+        if (state.dailyPuzzles.length > 0 && solvedCount === state.dailyPuzzles.length) {
           bonusTag.innerHTML = '<span style="color: #2ecc71; font-weight: bold;">(✓ Đã nhận +15 EXP hôm nay!)</span>';
         } else {
           bonusTag.innerHTML = '(+15 EXP khi hoàn tất)';

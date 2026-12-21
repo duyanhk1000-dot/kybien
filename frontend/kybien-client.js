@@ -1344,7 +1344,7 @@
               <span style="font-size: 0.75rem; color: #2ecc71; margin-left: 6px;">[${variantNames[r.variant] || 'Cờ Tướng'}]</span>
               <div style="font-size: 0.78rem; color: #a8947d;">Đài chủ: ${safeHostName}</div>
             </div>
-            <a href="/p/arena.html" style="background: #8b0000; color: #fff; font-size: 0.8rem; padding: 5px 12px; border-radius: 6px; font-weight: bold; border: 1px solid #a83a1f;">Nghênh Chiến ➔</a>
+            <a href="/p/arena.html?room=${encodeURIComponent(r.roomCode)}&variant=${encodeURIComponent(r.variant || 'n')}" style="background: #8b0000; color: #fff; font-size: 0.8rem; padding: 5px 12px; border-radius: 6px; font-weight: bold; border: 1px solid #a83a1f;">Nghênh Chiến ➔</a>
           </div>
         `;
         }).join('');

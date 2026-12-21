@@ -1797,14 +1797,32 @@ window.addEventListener('resize',syncTray);
 setInterval(clockTick,250);
 checkAuthUI();
 VoiceTaunt.init();
+let pendingRoomCode=null;
 try{
   const params=new URLSearchParams(window.location.search);
   const v=params.get('variant');
   if(v&&$('mode_variant')){$('mode_variant').value=v;if(typeof onVariantChange==='function')onVariantChange()}
   const m=params.get('mode');
   if(m&&$('mode')){$('mode').value=m;}
+  const room=params.get('room');
+  // Giữ mode 'ai' lúc khởi tạo để onModeChange không bật cảnh báo đăng
+  // nhập trước khi ensureUser kiểm tra xong; đoạn async bên dưới sẽ
+  // chuyển sang 2p_online và tự nhập đài.
+  if(room){pendingRoomCode=room;if($('mode'))$('mode').value='ai';const ri=$('room-code-input');if(ri)ri.value=room}
 }catch(e){}
 onModeChange();syncTray();draw();
+if(pendingRoomCode){
+  // Vào thẳng phòng từ nút Nghênh Chiến trang chủ (?room=KB-xxxxxx).
+  // Chờ xác thực xong: đã đăng nhập thì tự nhập đài, khách thì báo
+  // đăng nhập rõ ràng thay vì lặng lẽ rơi vào ván đấu máy.
+  (async()=>{
+    const ok=await ensureUser();
+    if(!ok){alert('Vui lòng đăng nhập tài khoản rồi bấm Nghênh Chiến lại để vào phòng '+pendingRoomCode+'!');return}
+    if($('mode'))$('mode').value='2p_online';
+    onModeChange();
+    joinRoomByCode(pendingRoomCode);
+  })();
+}
 try{if(document.fonts&&document.fonts.ready)document.fonts.ready.then(draw)}catch(e){}
 })();
 //]]>

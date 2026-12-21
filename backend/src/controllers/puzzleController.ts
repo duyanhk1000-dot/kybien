@@ -228,8 +228,38 @@ function loadPuzzles(): PuzzleRecord[] {
   return cachedPuzzles;
 }
 
+/**
+ * Thế đã giải theo tài khoản, giữ trong bộ nhớ tiến trình.
+ * Trước đây không ghi ở đâu cả: toPublicPuzzle luôn trả is_solved=false,
+ * tiến trình ngày luôn 0, nên tải lại trang là mất dấu đã giải.
+ * LƯU Ý: bộ nhớ này mất khi Render restart/redeploy. Lưu bền cần bảng DB
+ * riêng không khóa ngoại tới puzzles (thế FREE id 10000+ không có dòng
+ * trong bảng puzzles nên UserPuzzleProgress hiện tại không ghi được) —
+ * việc đó cần chủ trang duyệt migration. Frontend còn lưu localStorage
+ * trên máy người chơi nên tải lại trang không mất tiến độ.
+ */
+const solvedByUser = new Map<number, Set<number>>();
+
+function solvedIdsOf(userId: number | null | undefined): Set<number> {
+  if (userId == null) return new Set();
+  return solvedByUser.get(userId) ?? new Set();
+}
+
+/** Ghi nhận giải xong; trả true nếu đây là lần đầu phá thế này. */
+function recordSolved(userId: number | null, puzzleId: number): boolean {
+  if (userId == null) return true;
+  let set = solvedByUser.get(userId);
+  if (!set) {
+    set = new Set();
+    solvedByUser.set(userId, set);
+  }
+  const first = !set.has(puzzleId);
+  set.add(puzzleId);
+  return first;
+}
+
 /** Shape công khai cho frontend — tuyệt đối không kèm solution tree. */
-function toPublicPuzzle(p: PuzzleRecord, tierOverride?: string) {
+function toPublicPuzzle(p: PuzzleRecord, tierOverride?: string, solvedIds?: Set<number>) {
   const tier = tierOverride || p.tier;
   return {
     id: p.id,
@@ -241,7 +271,7 @@ function toPublicPuzzle(p: PuzzleRecord, tierOverride?: string) {
     description: p.description ?? null,
     constraints: p.constraints ?? null,
     exp_reward: EXP_BY_TIER[tier] ?? 10,
-    is_solved: false,
+    is_solved: solvedIds ? solvedIds.has(p.id) : false,
     upvote_count: p.upvote_count ?? 0,
     creator: p.creator ?? null,
     mode: p.mode,
@@ -318,7 +348,7 @@ function isValidDateString(value: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
 }
 
-function pickDaily(date: string) {
+function pickDaily(date: string, solvedIds?: Set<number>) {
   // Đúng 3 thế mở trong ngày `date`: Dễ/Vừa/Khó có unlockDay = số ngày
   // kể từ 2026-12-17. Ngày tương lai chưa mở -> không trả thế nào.
   const day = unlockedDayCount(date);
@@ -327,20 +357,21 @@ function pickDaily(date: string) {
   const chosen: ReturnType<typeof toPublicPuzzle>[] = [];
   for (const tier of ['EASY', 'MEDIUM', 'HARD']) {
     const picked = all.find((p) => p.mode === 'FREE' && p.tier === tier && p.unlockDay === day);
-    if (picked) chosen.push(toPublicPuzzle(picked));
+    if (picked) chosen.push(toPublicPuzzle(picked, undefined, solvedIds));
   }
   return chosen;
 }
 
-function dailyPayload(date: string) {
-  const puzzles = pickDaily(date);
+function dailyPayload(date: string, userId?: number | null) {
+  const puzzles = pickDaily(date, solvedIdsOf(userId));
+  const solvedCount = puzzles.filter((p) => p.is_solved).length;
   return {
     date,
     puzzles,
     progress: {
-      solved_count: 0,
+      solved_count: solvedCount,
       total_count: puzzles.length,
-      all_solved: false,
+      all_solved: puzzles.length > 0 && solvedCount === puzzles.length,
     },
   };
 }
@@ -374,6 +405,7 @@ function submitFreeMove(session: PuzzleSession, moveUci: string, res: Response):
   // Đen hết nước hợp lệ (chiếu hết hoặc hết nước) -> Đỏ thắng.
   if (legalMoves(afterRed, 'b').length === 0) {
     session.status = 'VICTORY';
+    const isFirstClear = recordSolved(session.userId, session.puzzleId);
     session.currentFen = boardToFen(afterRed, 'b');
     res.json({
       success: true,
@@ -389,7 +421,7 @@ function submitFreeMove(session: PuzzleSession, moveUci: string, res: Response):
           ? 'Chiếu hết! Đại hiệp phá giải kỳ trận thành công!'
           : 'Đen hết nước đi! Đại hiệp phá giải kỳ trận thành công!',
         expGained: EXP_BY_TIER[session.tier] ?? 10,
-        isFirstClear: true,
+        isFirstClear,
         isDailyAllClear: false,
         dailyBonusExp: 0,
         newTotalExp: null,
@@ -486,7 +518,7 @@ const ugcVotes = new Map<string, number>();
 // ---------------------------------------------------------------------------
 
 export const PuzzleController = {
-  getPuzzles: async (req: Request, res: Response) => {
+  getPuzzles: async (req: AuthenticatedRequest, res: Response) => {
     const tier = String(req.query.tier || '').toUpperCase();
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
@@ -497,7 +529,8 @@ export const PuzzleController = {
 
     const total = list.length;
     const start = (page - 1) * limit;
-    const puzzles = list.slice(start, start + limit).map((p) => toPublicPuzzle(p));
+    const solvedIds = solvedIdsOf(req.user?.userId);
+    const puzzles = list.slice(start, start + limit).map((p) => toPublicPuzzle(p, undefined, solvedIds));
 
     res.json({
       success: true,
@@ -512,17 +545,17 @@ export const PuzzleController = {
     });
   },
 
-  getDailyPuzzles: async (req: Request, res: Response) => {
+  getDailyPuzzles: async (req: AuthenticatedRequest, res: Response) => {
     const requested = String(req.query.date || '');
     const date = isValidDateString(requested) ? requested : todayString();
     if (date > todayString()) {
       res.status(403).json({ success: false, error: 'Thế cờ ngày tương lai chưa mở khóa.' });
       return;
     }
-    res.json({ success: true, data: dailyPayload(date) });
+    res.json({ success: true, data: dailyPayload(date, req.user?.userId) });
   },
 
-  getDailyPuzzlesByDate: async (req: Request, res: Response) => {
+  getDailyPuzzlesByDate: async (req: AuthenticatedRequest, res: Response) => {
     const requested = String(req.params.date || '');
     if (!isValidDateString(requested)) {
       res.status(400).json({ success: false, error: 'Ngày không hợp lệ (YYYY-MM-DD).' });
@@ -532,7 +565,7 @@ export const PuzzleController = {
       res.status(403).json({ success: false, error: 'Thế cờ ngày tương lai chưa mở khóa.' });
       return;
     }
-    res.json({ success: true, data: dailyPayload(requested) });
+    res.json({ success: true, data: dailyPayload(requested, req.user?.userId) });
   },
 
   // Admin-only (route đã chặn). Chỉ trả bộ thế hôm nay, KHÔNG tự đăng blog.
@@ -541,7 +574,7 @@ export const PuzzleController = {
     res.json({ success: true, data, message: 'Đã chọn bộ thế cờ hôm nay (chưa tự đăng bài blog).' });
   },
 
-  getPuzzleById: async (req: Request, res: Response) => {
+  getPuzzleById: async (req: AuthenticatedRequest, res: Response) => {
     const puzzle = findPuzzle(String(req.params.id));
     if (!puzzle) {
       res.status(404).json({ success: false, error: 'Không tìm thấy thế cờ.' });
@@ -554,7 +587,7 @@ export const PuzzleController = {
       });
       return;
     }
-    res.json({ success: true, data: toPublicPuzzle(puzzle) });
+    res.json({ success: true, data: toPublicPuzzle(puzzle, undefined, solvedIdsOf(req.user?.userId)) });
   },
 
   startSession: async (req: AuthenticatedRequest, res: Response) => {
@@ -665,6 +698,7 @@ export const PuzzleController = {
     // Nước đúng và kết thúc cây: thắng.
     if (branch.is_win || replies.length === 0) {
       session.status = 'VICTORY';
+      const isFirstClear = recordSolved(session.userId, session.puzzleId);
       const puzzle = findPuzzle(String(session.puzzleId));
       res.json({
         success: true,
@@ -676,7 +710,7 @@ export const PuzzleController = {
           winComment: branch.win_comment || 'Sát cục tuyệt diệu! Đại hiệp phá giải thành công!',
           // EXP chỉ hiển thị, chưa ghi DB/cộng vào tài khoản.
           expGained: EXP_BY_TIER[puzzle?.tier || 'EASY'] ?? 10,
-          isFirstClear: true,
+          isFirstClear,
           isDailyAllClear: false,
           dailyBonusExp: 0,
           newTotalExp: null,
