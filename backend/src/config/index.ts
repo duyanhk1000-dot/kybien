@@ -63,9 +63,16 @@ export const config = {
     .split(',')
     .map((email) => email.trim().toLowerCase())
     .filter(Boolean),
-  clientOrigin: process.env.CLIENT_ORIGIN
-    ? process.env.CLIENT_ORIGIN.split(',').map((item) => item.trim())
-    : ['https://kybien.blogspot.com', 'http://localhost:3000', 'http://localhost:4000'],
+  // Miền công khai luôn được phép (kể cả khi CLIENT_ORIGIN trên host đặt thiếu),
+  // để đổi miền không làm gãy CORS/socket. CLIENT_ORIGIN chỉ bổ sung thêm.
+  clientOrigin: Array.from(new Set([
+    'https://www.kybien.top',
+    'https://kybien.top',
+    'https://kybien.blogspot.com',
+    'http://localhost:3000',
+    'http://localhost:4000',
+    ...(process.env.CLIENT_ORIGIN || '').split(',').map((item) => item.trim()).filter(Boolean),
+  ])),
   databaseUrl: process.env.DATABASE_URL,
   googleClientId: process.env.GOOGLE_CLIENT_ID || '592084710612-ienjipbogav48rfqgs2i3a9ac7tvifns.apps.googleusercontent.com',
   geminiApiKey: process.env.GEMINI_API_KEY || '',

@@ -78,7 +78,7 @@ window.kbShareArena = function () {
     game: names[v] || 'Cờ Tướng', title: title,
     line: sub + (moves ? ' Ván đấu ' + moves + ' nước.' : ''),
     sub: 'Chơi miễn phí, không cần cài đặt',
-    url: 'https://kybien.blogspot.com/p/arena.html?variant=' + v
+    url: 'https://www.kybien.top/p/arena.html?variant=' + v
   });
 };
 window.kbShareHuyen = function () {
@@ -89,7 +89,7 @@ window.kbShareHuyen = function () {
     game: 'Cờ Huyền Sử', title: rank, piece: '帥',
     line: ttl + (dv ? ' Nhận ' + dv + ' Danh Vọng.' : ''),
     sub: 'Dàn trận anh hùng Việt, chơi miễn phí',
-    url: 'https://kybien.blogspot.com/p/co-huyen-su.html'
+    url: 'https://www.kybien.top/p/co-huyen-su.html'
   });
 };
 window.kbSharePuzzle = function () {
@@ -98,7 +98,7 @@ window.kbSharePuzzle = function () {
     game: 'Cờ Thế Hằng Ngày', title: 'PHÁ GIẢI THÀNH CÔNG!',
     line: 'Sát cục đại thắng kỳ trận hôm nay.' + (exp ? ' ' + exp + '.' : ''),
     sub: 'Mỗi ngày 3 kỳ trận mới, chơi miễn phí',
-    url: 'https://kybien.blogspot.com/p/co-the.html'
+    url: 'https://www.kybien.top/p/co-the.html'
   });
 };
 // --- Chuỗi ngày chơi: ghi khi modal kết quả hiện, hiện huy hiệu lửa ---
@@ -302,7 +302,7 @@ window.kbSharePuzzle = function () {
     var s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
     return 'còn ' + (d ? d + ' ngày ' : '') + (h ? h + ' giờ ' : '') + m + ' phút ' + ss + ' giây';
   }
-  function link(id) { return 'https://kybien.blogspot.com/p/arena.html?challenge=' + id; }
+  function link(id) { return 'https://www.kybien.top/p/arena.html?challenge=' + id; }
 
   var btn = document.createElement('button');
   btn.textContent = '⚔️ Hẹn đấu';

@@ -180,7 +180,7 @@ export async function analyzeMatchWithGemini(
   const formattedLog = formatMovesForAI(pgnMoves, sanitizedRed, sanitizedBlack, variant);
 
   const prompt = `
-Bạn là một bình luận viên chiến trận kiêm văn sĩ kiếm hiệp cho Nền tảng Cờ Tướng Kỳ Biến (kybien.blogspot.com), chuyên biến các ván cờ tướng thành những trận đại chiến đẫm lửa giữa hai đạo quân.
+Bạn là một bình luận viên chiến trận kiêm văn sĩ kiếm hiệp cho Nền tảng Cờ Tướng Kỳ Biến (www.kybien.top), chuyên biến các ván cờ tướng thành những trận đại chiến đẫm lửa giữa hai đạo quân.
 
 DỮ LIỆU TRẬN ĐẤU:
 - Phe Đỏ (Chủ tướng): ${sanitizedRed}

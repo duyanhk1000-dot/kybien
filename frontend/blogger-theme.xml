@@ -56,8 +56,8 @@
     <meta expr:content='data:blog.metaDescription' name='twitter:description'/>
   </b:if>
   <!-- LƯU Ý: chưa có ảnh bìa 1200x630 riêng nên og:image/twitter:image tạm dùng favicon của blog. Khi có ảnh bìa, thay URL dưới đây bằng link ảnh bìa và đổi twitter:card lại thành summary_large_image. -->
-  <meta content='https://kybien.blogspot.com/favicon.ico' property='og:image'/>
-  <meta content='https://kybien.blogspot.com/favicon.ico' name='twitter:image'/>
+  <meta content='https://www.kybien.top/favicon.ico' property='og:image'/>
+  <meta content='https://www.kybien.top/favicon.ico' name='twitter:image'/>
 
   <!-- JSON-LD Structured Data Schema cho Google Search -->
   <script type='application/ld+json'>
